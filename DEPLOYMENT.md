@@ -155,3 +155,28 @@ debe depender de el: el `.env` debe sobrescribirlo siempre.
 - Si se restaura una base con secretos TOTP cifrados, restaurar tambien la
   `APP_ENCRYPTION_KEY` con la que fueron cifrados.
 - Documentar el incidente y la decision en `MEMORY.md` al cerrar.
+
+---
+
+## 9. Google Analytics Data API (GA4)
+
+1. En Google Analytics, obtener el Property ID numerico desde
+   `Admin > Property settings > Property ID`. No usar el Measurement ID `G-...`.
+2. En Google Cloud, habilitar `analyticsdata.googleapis.com` en el proyecto
+   de la cuenta de servicio.
+3. Crear una cuenta de servicio y descargar su clave JSON desde
+   `IAM & Admin > Service Accounts > Keys > Add key > Create new key > JSON`.
+4. Guardar el JSON fuera del webroot y definir:
+   `GOOGLE_APPLICATION_CREDENTIALS=C:/ruta/segura/ga4-service-account.json`
+5. En GA4, agregar el correo de la cuenta de servicio en
+   `Admin > Property access management` con rol `Viewer`.
+6. Configurar `CURL_CA_BUNDLE` con un bundle CA existente y legible. No
+   desactivar la verificacion SSL.
+7. Despues de cambiar el `.env`, reciclar el Application Pool o reiniciar PHP.
+
+Errores frecuentes:
+
+- `403 ... has not been used in project`: habilitar Google Analytics Data API.
+- `403 PERMISSION_DENIED`: agregar la cuenta de servicio como Viewer.
+- `unable to get local issuer certificate`: corregir `CURL_CA_BUNDLE`.
+- `Unexpected token '<'`: el endpoint devolvio HTML; revisar host, sesion o ruta.
