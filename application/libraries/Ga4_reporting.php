@@ -7,17 +7,42 @@ class Ga4_reporting
     private function request($url, $body, array $headers)
     {
         $curl = curl_init($url);
-        curl_setopt_array($curl, [
+        $options = [
             CURLOPT_POST => TRUE, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => TRUE, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15,
             CURLOPT_FOLLOWLOCATION => FALSE, CURLOPT_SSL_VERIFYPEER => TRUE, CURLOPT_SSL_VERIFYHOST => 2,
-        ]);
+        ];
+
+        $ca_bundle = $this->_ca_bundle_path();
+        if ($ca_bundle !== '') {
+            $options[CURLOPT_CAINFO] = $ca_bundle;
+        }
+
+        curl_setopt_array($curl, $options);
         $response = curl_exec($curl);
         $status = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        $curl_error = curl_error($curl);
         curl_close($curl);
-        if ($response === FALSE || $status < 200 || $status >= 300) throw new RuntimeException('No se pudo completar la consulta a Google Analytics. Verifica los permisos, la API y la conexión.');
+
+        if ($response === FALSE) {
+            throw new RuntimeException('No se pudo conectar con Google Analytics.' . ($curl_error !== '' ? ' ' . $curl_error : ''));
+        }
+
+        if ($status < 200 || $status >= 300) {
+            $detail = '';
+            $error_body = json_decode($response, TRUE);
+            if (is_array($error_body)) {
+                if (isset($error_body['error']['message']) && is_string($error_body['error']['message'])) {
+                    $detail = ': ' . $error_body['error']['message'];
+                } elseif (isset($error_body['error_description']) && is_string($error_body['error_description'])) {
+                    $detail = ': ' . $error_body['error_description'];
+                }
+            }
+            throw new RuntimeException('Google Analytics respondio HTTP ' . $status . $detail);
+        }
+
         $result = json_decode($response, TRUE);
-        if (!is_array($result)) throw new RuntimeException('Google Analytics devolvió una respuesta inválida.');
+        if (!is_array($result)) throw new RuntimeException('Google Analytics devolvio una respuesta invalida.');
         return $result;
     }
 
@@ -71,5 +96,49 @@ class Ga4_reporting
         ]);
         if (!isset($result['reports']) || !is_array($result['reports']) || count($result['reports']) !== 3) throw new RuntimeException('Google Analytics devolvió un reporte incompleto.');
         return $result;
+    }
+
+    /**
+     * Locates a CA bundle without hardcoding machine-specific paths.
+     */
+    private function _ca_bundle_path()
+    {
+        $candidates = [
+            $this->_env_value('CURL_CA_BUNDLE'),
+            $this->_env_value('SSL_CA_BUNDLE'),
+            $this->_env_value('CA_BUNDLE'),
+            (string)ini_get('curl.cainfo'),
+            (string)ini_get('openssl.cafile'),
+        ];
+
+        if (function_exists('openssl_get_cert_locations')) {
+            $locations = openssl_get_cert_locations();
+            if (is_array($locations)) {
+                $candidates[] = (string)($locations['default_cert_file'] ?? '');
+            }
+        }
+
+        foreach ($candidates as $path) {
+            if ($path !== '' && is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+
+        return '';
+    }
+
+    private function _env_value($key)
+    {
+        if (array_key_exists($key, $_ENV)) {
+            return trim((string)$_ENV[$key]);
+        }
+
+        if (array_key_exists($key, $_SERVER)) {
+            return trim((string)$_SERVER[$key]);
+        }
+
+        $value = getenv($key);
+
+        return $value === FALSE ? '' : trim((string)$value);
     }
 }

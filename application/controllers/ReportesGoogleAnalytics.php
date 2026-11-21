@@ -28,6 +28,8 @@ class ReportesGoogleAnalytics extends MY_Controller
 
     public function datos()
     {
+        @set_time_limit(90);
+
         if (!$this->autorizado()) return $this->json(['ok' => FALSE, 'msg' => 'No tienes permiso para consultar este reporte.'], 403);
         if (strtoupper($this->input->method(TRUE)) !== 'GET') return $this->json(['ok' => FALSE, 'msg' => 'Método no permitido.'], 405);
         if (!$this->Google_analytics_model->reporte_disponible()) return $this->json(['ok' => FALSE, 'msg' => 'Ejecuta la migración del reporte GA4.'], 503);
@@ -44,8 +46,11 @@ class ReportesGoogleAnalytics extends MY_Controller
             $this->session->set_userdata('ga_reporte_cache', ['key' => $key, 'expires' => time() + 300, 'data' => $data]);
             return $this->json(['ok' => TRUE, 'data' => $data, 'cache' => FALSE]);
         } catch (Throwable $e) {
-            log_message('error', 'Reporte GA4: consulta fallida.');
-            return $this->json(['ok' => FALSE, 'msg' => 'No se pudo consultar Google Analytics. Verifica la propiedad, las credenciales y los permisos de la cuenta de servicio.'], 502);
+            log_message('error', 'Reporte GA4: ' . get_class($e) . ' - ' . $e->getMessage());
+            return $this->json([
+                'ok'  => FALSE,
+                'msg' => 'No se pudo consultar Google Analytics. Verifica la propiedad, las credenciales y los permisos de la cuenta de servicio.',
+            ]);
         }
     }
 }

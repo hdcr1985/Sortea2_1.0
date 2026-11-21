@@ -85,7 +85,7 @@ class Reportes_logins_model extends CI_Model
         $this->db
             ->select($select)
             ->from($this->tabla . ' l')
-            ->join('cab_usuarios u', 'CONVERT(u.usu_usuario USING utf8) COLLATE utf8_unicode_ci = CONVERT(l.bit_usuario USING utf8) COLLATE utf8_unicode_ci', 'left', FALSE);
+            ->join('cab_usuarios u', 'u.usu_usuario = l.bit_usuario', 'left', FALSE);
 
         $usuario = trim((string)$usuario);
         if ($usuario !== '') {

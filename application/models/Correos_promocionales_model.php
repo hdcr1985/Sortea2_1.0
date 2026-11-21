@@ -8,6 +8,21 @@ class Correos_promocionales_model extends CI_Model
     private $tabla_grupos = 'cab_correo_grupos';
     private $tabla_grupos_usuarios = 'det_correo_grupos_usuarios';
 
+    private function _collation_sql()
+    {
+        $charset = (string) $this->db->char_set;
+        $collation = (string) $this->db->dbcollat;
+
+        if (strcasecmp($charset, 'utf8mb4') !== 0) {
+            $charset = 'utf8mb4';
+        }
+        if (!preg_match('/^[a-z0-9_]+$/i', $collation) || strpos($collation, 'utf8mb4_') !== 0) {
+            $collation = 'utf8mb4_general_ci';
+        }
+
+        return 'DEFAULT CHARSET=' . $charset . ' COLLATE=' . $collation;
+    }
+
     public function tablas_existen()
     {
         return $this->db->table_exists($this->tabla) && $this->db->table_exists($this->tabla_destinatarios);
@@ -15,6 +30,8 @@ class Correos_promocionales_model extends CI_Model
 
     public function asegurar_tablas_grupos()
     {
+        $collation_sql = $this->_collation_sql();
+
         if (!$this->db->table_exists($this->tabla_grupos)) {
             $this->db->query("CREATE TABLE IF NOT EXISTS `cab_correo_grupos` (
               `cgr_id` int(11) NOT NULL AUTO_INCREMENT,
@@ -26,7 +43,7 @@ class Correos_promocionales_model extends CI_Model
               `cgr_created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
               `cgr_updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`cgr_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+            ) ENGINE=InnoDB {$collation_sql};");
         }
 
         if (!$this->db->table_exists($this->tabla_grupos_usuarios)) {
@@ -39,7 +56,7 @@ class Correos_promocionales_model extends CI_Model
               UNIQUE KEY `uk_grupo_usuario` (`dgu_grupo_id`, `dgu_usuario_id`),
               KEY `idx_grupo_id` (`dgu_grupo_id`),
               KEY `idx_usuario_id` (`dgu_usuario_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+            ) ENGINE=InnoDB {$collation_sql};");
         } else {
             // Asegurar que dgu_usuario_id sea VARCHAR(50) para IDs con ceros a la izquierda tipo "000001"
             $campo = $this->db->query("SHOW COLUMNS FROM `det_correo_grupos_usuarios` LIKE 'dgu_usuario_id'")->row_array();

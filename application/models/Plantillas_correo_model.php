@@ -15,6 +15,21 @@ class Plantillas_correo_model extends CI_Model
         5 => 'plc_updated_at',
     ];
 
+    private function _collation_sql()
+    {
+        $charset = (string) $this->db->char_set;
+        $collation = (string) $this->db->dbcollat;
+
+        if (strcasecmp($charset, 'utf8mb4') !== 0) {
+            $charset = 'utf8mb4';
+        }
+        if (!preg_match('/^[a-z0-9_]+$/i', $collation) || strpos($collation, 'utf8mb4_') !== 0) {
+            $collation = 'utf8mb4_general_ci';
+        }
+
+        return 'DEFAULT CHARSET=' . $charset . ' COLLATE=' . $collation;
+    }
+
     public function __construct()
     {
         parent::__construct();
@@ -27,6 +42,7 @@ class Plantillas_correo_model extends CI_Model
     public function asegurar_tabla()
     {
         if (!$this->db->table_exists($this->table)) {
+            $collation_sql = $this->_collation_sql();
             $this->db->query("CREATE TABLE IF NOT EXISTS `{$this->table}` (
                 `plc_id` INT AUTO_INCREMENT PRIMARY KEY,
                 `plc_codigo` VARCHAR(50) NOT NULL UNIQUE,
@@ -47,7 +63,7 @@ class Plantillas_correo_model extends CI_Model
                 `plc_updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 KEY `idx_plc_status` (`plc_status`),
                 KEY `idx_plc_eliminado` (`plc_eliminado`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+            ) ENGINE=InnoDB {$collation_sql};");
 
             $this->_sembrar_plantillas_default();
         }

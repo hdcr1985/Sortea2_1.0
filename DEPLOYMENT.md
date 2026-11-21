@@ -41,8 +41,10 @@ El archivo `.env` es la fuente autoritativa. No subirlo al repositorio.
 | `DB_USERNAME` | Usuario de base de datos de minimo privilegio | No usar `root` |
 | `DB_PASSWORD` | Contrasena robusta | No reutilizar la de desarrollo |
 | `DB_CHARSET` | `utf8mb4` | Coincidir con la base y las tablas |
-| `DB_COLLATION` | `utf8mb4_unicode_ci` | Coincidir con la base |
+| `DB_COLLATION` | `utf8mb4_general_ci` | Coincidir con la base y las tablas |
 | `SESSION_DRIVER` | `files` | Mantener el driver actual |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Ruta al JSON de cuenta de servicio | Fuera del webroot; necesario para GA4 Data API |
+| `CURL_CA_BUNDLE` | Ruta al bundle CA | Debe existir y ser legible por el proceso PHP |
 | `SESSION_COOKIE_NAME` | Nombre unico, por ejemplo `proyecto_base_session` | Evitar el valor generico |
 | `SESSION_EXPIRATION` | `7200` o el valor aprobado | Segundos |
 | `SESSION_SAVE_PATH` | Ruta fuera del web root y escribible | Por ejemplo `C:\sessions\proyecto_base` |

@@ -66,8 +66,7 @@ class Home extends MY_Controller
                      LIMIT 8
                  ) b
                  LEFT JOIN cab_usuarios u
-                   ON CONVERT(u.usu_usuario USING utf8) COLLATE utf8_unicode_ci =
-                      CONVERT(b.bit_usuario USING utf8) COLLATE utf8_unicode_ci
+                   ON u.usu_usuario = b.bit_usuario
                  ORDER BY b.bit_id DESC'
             )->result_array();
         }
@@ -78,7 +77,7 @@ class Home extends MY_Controller
             $logins_recientes = $this->db
                 ->select('bi.bit_id, bi.bit_usuario, bi.bit_ip, bi.bit_navegador, bi.bit_city, bi.bit_country_code, bi.bit_date, u.usu_nombre, u.usu_foto')
                 ->from('cab_bitacora_ip bi')
-                ->join('cab_usuarios u', 'CONVERT(u.usu_usuario USING utf8) COLLATE utf8_unicode_ci = CONVERT(bi.bit_usuario USING utf8) COLLATE utf8_unicode_ci', 'left', FALSE)
+                ->join('cab_usuarios u', 'u.usu_usuario = bi.bit_usuario', 'left', FALSE)
                 ->order_by('bi.bit_id', 'DESC')
                 ->limit(6)
                 ->get()
