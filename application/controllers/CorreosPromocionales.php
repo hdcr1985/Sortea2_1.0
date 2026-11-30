@@ -119,7 +119,7 @@ class CorreosPromocionales extends MY_Controller
             redirect($this->module_path());
         }
 
-        $campana_id = $this->Correos_promocionales_model->crear_campana([
+        $campana_id = $this->Correos_promocionales_model->crear_campana_con_destinatarios([
             'cpr_asunto' => $data['promo_subject'],
             'cpr_template' => $data['promo_template'],
             'cpr_from_email' => $data['promo_from_email'],
@@ -127,66 +127,34 @@ class CorreosPromocionales extends MY_Controller
             'cpr_reply_to' => $data['promo_reply_to'],
             'cpr_body_html' => $data['promo_body_html'],
             'cpr_total_destinatarios' => count($destinatarios),
-            'cpr_estado' => 'procesando',
+            'cpr_batch_size' => $data['promo_batch_size'],
+            'cpr_delay_seconds' => $data['promo_delay_seconds'],
+            'cpr_max_per_minute' => $data['promo_max_per_minute'],
+            'cpr_estado' => 'en_cola',
             'cpr_usuario_id' => (string)($this->usuario['usu_id'] ?? ''),
             'cpr_usuario' => (string)($this->usuario['usu_usuario'] ?? ''),
-        ]);
+        ], $destinatarios);
 
         if ($campana_id <= 0) {
-            $this->session->set_flashdata('error', 'No se pudo registrar la campaña promocional.');
+            $this->session->set_flashdata('error', 'No se pudo registrar la campaña promocional en la cola.');
             $this->session->set_flashdata('old', $data);
             redirect($this->module_path());
         }
 
-        $this->load->library('email');
-        $email_config = $mail_settings['ci_email_config']['config'] ?? [];
-        $enviados = 0;
-        $fallidos = 0;
+        $this->bitacora(
+            'CORREO_PROMOCIONAL_ENCOLAR',
+            'Campaña ' . $campana_id . ' encolada para ' . count($destinatarios)
+            . ' destinatarios. Lote: ' . (int)$data['promo_batch_size']
+            . ' | Pausa: ' . (int)$data['promo_delay_seconds'] . 's'
+            . ' | Máximo/min: ' . (int)$data['promo_max_per_minute'] . '.'
+        );
 
-        foreach ($destinatarios as $destinatario) {
-            $this->email->clear(TRUE);
-            $this->email->initialize($email_config);
-            $this->email->from($data['promo_from_email'], $data['promo_from_name']);
-
-            if ($data['promo_reply_to'] !== '') {
-                $this->email->reply_to($data['promo_reply_to'], $data['promo_from_name']);
-            }
-
-            $this->email->to((string)$destinatario['usu_correo']);
-            $this->email->subject($data['promo_subject']);
-            $this->email->message($this->Configuracion_correos_model->render_template(
-                $data['promo_template'],
-                $this->_build_email_view_data($data, $destinatario),
-                TRUE
-            ));
-
-            $ok = $this->email->send(FALSE);
-            $error = '';
-
-            if ($ok) {
-                $enviados++;
-            } else {
-                $fallidos++;
-                $error = trim(strip_tags((string)$this->email->print_debugger(['headers'])));
-            }
-
-            $this->Correos_promocionales_model->registrar_destinatario([
-                'cpd_promocion_id' => $campana_id,
-                'cpd_usuario_id' => (string)($destinatario['usu_id'] ?? ''),
-                'cpd_usuario' => (string)($destinatario['usu_usuario'] ?? ''),
-                'cpd_nombre' => (string)($destinatario['usu_nombre'] ?? ''),
-                'cpd_correo' => (string)($destinatario['usu_correo'] ?? ''),
-                'cpd_estado' => $ok ? 'enviado' : 'fallido',
-                'cpd_error' => $error,
-                'cpd_sent_at' => $ok ? date('Y-m-d H:i:s') : NULL,
-            ]);
-        }
-
-        $estado = $fallidos > 0 ? ($enviados > 0 ? 'parcial' : 'fallido') : 'enviado';
-        $this->Correos_promocionales_model->actualizar_resumen($campana_id, $enviados, $fallidos, $estado);
-        $this->bitacora('CORREO_PROMOCIONAL_ENVIAR', 'Campaña ' . $campana_id . ' enviada a ' . count($destinatarios) . ' destinatarios.');
-
-        $this->session->set_flashdata('success', 'Campaña enviada. Enviados: ' . $enviados . '. Fallidos: ' . $fallidos . '.');
+        $this->session->set_flashdata(
+            'success',
+            'Campaña encolada. Se enviarán ' . count($destinatarios)
+            . ' correos en lotes de ' . (int)$data['promo_batch_size']
+            . ' con una pausa de ' . (int)$data['promo_delay_seconds'] . ' segundos.'
+        );
         redirect($this->module_path());
     }
 
@@ -302,6 +270,9 @@ class CorreosPromocionales extends MY_Controller
             'promo_from_name' => trim((string)$this->input->post('promo_from_name', TRUE)),
             'promo_reply_to' => trim((string)$this->input->post('promo_reply_to', TRUE)),
             'promo_body_html' => trim((string)$this->input->post('promo_body_html', FALSE)),
+            'promo_batch_size' => $this->input->post('promo_batch_size') === NULL ? 20 : (int)$this->input->post('promo_batch_size'),
+            'promo_delay_seconds' => $this->input->post('promo_delay_seconds') === NULL ? 2 : (int)$this->input->post('promo_delay_seconds'),
+            'promo_max_per_minute' => $this->input->post('promo_max_per_minute') === NULL ? 20 : (int)$this->input->post('promo_max_per_minute'),
             'promo_destinatarios' => array_values(array_filter(array_map('strval', $destinatarios), function ($id) {
                 return $id !== '';
             })),
@@ -336,6 +307,18 @@ class CorreosPromocionales extends MY_Controller
 
         if ($data['promo_body_html'] === '') {
             $errores['promo_body_html'] = 'El cuerpo HTML es obligatorio.';
+        }
+
+        if ($data['promo_batch_size'] < 1 || $data['promo_batch_size'] > 500) {
+            $errores['promo_batch_size'] = 'El lote debe estar entre 1 y 500 correos.';
+        }
+
+        if ($data['promo_delay_seconds'] < 0 || $data['promo_delay_seconds'] > 60) {
+            $errores['promo_delay_seconds'] = 'La pausa debe estar entre 0 y 60 segundos.';
+        }
+
+        if ($data['promo_max_per_minute'] < 1 || $data['promo_max_per_minute'] > 500) {
+            $errores['promo_max_per_minute'] = 'El máximo por minuto debe estar entre 1 y 500.';
         }
 
         if (empty($data['promo_destinatarios'])) {

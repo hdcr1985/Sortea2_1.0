@@ -1,6 +1,6 @@
 # DEPLOYMENT: Produccion y Variables de Entorno
 
-**Proyecto:** proyecto_base  
+**Proyecto:** Sortea2_1.0
 **Actualizado:** 2026-11-07  
 **Alcance:** variables de produccion, TOTP, sesiones, base de datos y checklist.  
 **Documento canonico:** este archivo. `MEMORY.md` lo referencia en el ADR-030.
@@ -9,17 +9,34 @@
 
 ## 1. Tareas programadas
 
-`proyecto_base` **no tiene workers SMS, archivos `.bat` ni `Sms_worker`**. No se
-deben programar en Windows Task Scheduler los `.bat` de VerifyCode2.0 contra
-este proyecto.
+`Sortea2_1.0` **no tiene workers SMS** (`Sms_worker`, `.bat` de SMS ni tareas
+de catalogo/precios). No se deben programar los `.bat` de SMS de VerifyCode2.0
+contra este proyecto.
 
-La configuracion de Task Scheduler de SMS esta documentada en:
+Si incluye el worker de correos promocionales:
+
+| Tarea | Archivo | Comando | Frecuencia | Timeout | Lock |
+| --- | --- | --- | --- | --- | --- |
+| Promo - Mailer | `promo_mailer.bat` | `php index.php promo_mailer process` | Cada 1 minuto | 5 minutos | Si |
+
+- El worker procesa un lote pequeno de la campana promocional mas antigua en
+  cola. El tamano del lote, la pausa entre correos y el maximo por minuto se
+  configuran en el formulario de la campana.
+- Log: `application/logs/promo_mailer.log`. El `.bat` rota el log al superar
+  10 MB.
+- Requiere SMTP habilitado en **Configuracion de Correos**, `application/cache`
+  escribible y `SMS_PHP_EXE` en `.env` o PHP en el `PATH`.
+- Prueba sin enviar ni modificar la cola: `php index.php promo_mailer process 1`.
+- En Windows Task Scheduler usar **Run whether user is logged on or not**,
+  **Do not start a new instance** y reintentar cada 5 minutos hasta 3 veces.
+
+La configuracion de Task Scheduler de SMS sigue documentada en:
 
 ```text
 C:\xampp\htdocs\VerifyCode2.0\DEPLOYMENT.md
 ```
 
-Si en el futuro se agrega un worker a proyecto_base, crear un documento propio
+Si en el futuro se agrega otro worker a Sortea2_1.0, crear un documento propio
 con el archivo, comando, frecuencia, cuenta, timeout, logs y variables.
 
 ---

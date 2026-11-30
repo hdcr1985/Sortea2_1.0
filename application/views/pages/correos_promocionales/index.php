@@ -40,6 +40,9 @@
             'promo_from_name' => (string)($mail_settings['mail_from_name'] ?? ''),
             'promo_reply_to' => (string)($mail_settings['mail_reply_to'] ?? ''),
             'promo_body_html' => '<p>Hola {{nombre}},</p><p>Aquí puedes redactar el contenido promocional manteniendo la plantilla corporativa.</p><p><strong>Incluye aquí tu oferta, anuncio o llamada a la acción.</strong></p>',
+            'promo_batch_size' => 20,
+            'promo_delay_seconds' => 2,
+            'promo_max_per_minute' => 20,
             'promo_destinatarios' => [],
         ], $old);
 
@@ -87,6 +90,34 @@
                     <label class="form-label fw-semibold">Reply-To</label>
                     <input type="email" name="promo_reply_to" id="promo_reply_to" class="form-control form-control-solid" maxlength="150" value="<?php echo htmlspecialchars((string)$form_data['promo_reply_to']); ?>" />
                     <?php if (!empty($errores['promo_reply_to'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['promo_reply_to']); ?></div><?php endif; ?>
+                </div>
+
+                <div class="col-12 mt-8">
+                    <div class="separator separator-dashed my-2"></div>
+                    <h4 class="fw-bold mb-4">Ritmo de envío</h4>
+                    <div class="text-muted fs-7 mb-4">
+                        La campaña se procesa en segundo plano por <code>promo_mailer.bat</code>.
+                        Estos valores controlan el tamaño de cada lote y la pausa para proteger la reputación del dominio.
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label required fw-semibold">Correos por lote</label>
+                    <input type="number" name="promo_batch_size" id="promo_batch_size" class="form-control form-control-solid" min="1" max="500" value="<?php echo (int)$form_data['promo_batch_size']; ?>" />
+                    <div class="text-muted fs-8 mt-1">Máximo de correos que procesa cada ejecución.</div>
+                    <?php if (!empty($errores['promo_batch_size'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['promo_batch_size']); ?></div><?php endif; ?>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label required fw-semibold">Pausa entre correos (segundos)</label>
+                    <input type="number" name="promo_delay_seconds" id="promo_delay_seconds" class="form-control form-control-solid" min="0" max="60" value="<?php echo (int)$form_data['promo_delay_seconds']; ?>" />
+                    <div class="text-muted fs-8 mt-1">Ej. 2 segundos = máximo aproximado de 30 por minuto.</div>
+                    <?php if (!empty($errores['promo_delay_seconds'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['promo_delay_seconds']); ?></div><?php endif; ?>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label required fw-semibold">Máximo por minuto</label>
+                    <input type="number" name="promo_max_per_minute" id="promo_max_per_minute" class="form-control form-control-solid" min="1" max="500" value="<?php echo (int)$form_data['promo_max_per_minute']; ?>" />
+                    <div class="text-muted fs-8 mt-1">Límite duro por ejecución del worker.</div>
+                    <?php if (!empty($errores['promo_max_per_minute'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['promo_max_per_minute']); ?></div><?php endif; ?>
                 </div>
 
                 <div class="col-12 mt-8">
@@ -196,8 +227,7 @@
             <div class="d-flex justify-content-end mt-10 gap-3">
                 <button type="button" class="btn btn-sm btn-light-primary fw-semibold px-4" id="btn_preview_footer"><i class="ki-duotone ki-eye fs-4 me-1"><span class="path1"></span><span class="path2"></span><span class="path3"></span></i> Actualizar preview</button>
                 <button type="submit" class="btn btn-sm btn-primary fw-semibold px-4" <?php echo (!$tablas_disponibles || !$correo_configurado) ? 'disabled' : ''; ?>>
-                    <i class="ki-duotone ki-paper-plane fs-4 me-1"><span class="path1"></span><span class="path2"></span></i> Enviar campaña
-                </button>
+                    <i class="ki-duotone ki-paper-plane fs-4 me-1"><span class="path1"></span><span class="path2"></span></i> Encolar campaña</button>
             </div>
         </form>
     </div>
@@ -234,6 +264,19 @@
                     </tr>
                     <?php else: ?>
                     <?php foreach ($historial as $item): ?>
+                    <?php
+                    $estado_key = strtolower(trim((string)($item['cpr_estado'] ?? 'pendiente')));
+                    $estados = [
+                        'pendiente'   => ['label' => 'Pendiente',   'badge' => 'secondary'],
+                        'en_cola'     => ['label' => 'En cola',     'badge' => 'primary'],
+                        'procesando'  => ['label' => 'Procesando',  'badge' => 'info'],
+                        'pausado'     => ['label' => 'Pausado',     'badge' => 'warning'],
+                        'enviado'     => ['label' => 'Enviado',     'badge' => 'success'],
+                        'parcial'     => ['label' => 'Parcial',     'badge' => 'warning'],
+                        'fallido'     => ['label' => 'Fallido',     'badge' => 'danger'],
+                    ];
+                    $estado = $estados[$estado_key] ?? ['label' => ucfirst($estado_key), 'badge' => 'secondary'];
+                    ?>
                     <tr>
                         <td>
                             <div class="fw-bold text-gray-900"><?php echo htmlspecialchars((string)$item['cpr_asunto']); ?></div>
@@ -244,7 +287,14 @@
                         <td class="text-center"><?php echo (int)$item['cpr_total_destinatarios']; ?></td>
                         <td class="text-center text-success fw-bold"><?php echo (int)$item['cpr_total_enviados']; ?></td>
                         <td class="text-center text-danger fw-bold"><?php echo (int)$item['cpr_total_fallidos']; ?></td>
-                        <td class="text-center"><span class="badge badge-light-<?php echo $item['cpr_estado'] === 'enviado' ? 'success' : ($item['cpr_estado'] === 'parcial' ? 'warning' : 'danger'); ?>"><?php echo htmlspecialchars((string)$item['cpr_estado']); ?></span></td>
+                        <td class="text-center">
+                            <span class="badge badge-light-<?php echo $estado['badge']; ?>"><?php echo htmlspecialchars($estado['label']); ?></span>
+                            <div class="text-muted fs-8 mt-1">
+                                Lote <?php echo (int)($item['cpr_batch_size'] ?? 0); ?>
+                                · <?php echo (int)($item['cpr_delay_seconds'] ?? 0); ?>s
+                                · <?php echo (int)($item['cpr_max_per_minute'] ?? 0); ?>/min
+                            </div>
+                        </td>
                         <td><?php echo htmlspecialchars((string)$item['cpr_created_at']); ?></td>
                     </tr>
                     <?php endforeach; ?>
