@@ -19,3 +19,14 @@ propiedad contiene varios flujos, no se limita al ID de medición configurado.
 La medición y el reporte se activan independientemente. La recepción de datos
 depende de que GA4 reciba y procese eventos, y de que la cuenta de servicio y
 la API estén correctamente configuradas.
+
+## Google Tag Manager (GTM)
+
+El módulo también acepta un contenedor **Google Tag Manager** (`GTM-XXXXXXXX`).
+
+- Campo **ID de contenedor GTM** en `/google-analytics`.
+- Switch **Activar Google Tag Manager**.
+- El contenedor se carga en el sitio público y en el panel autenticado; el `<noscript>` se inserta justo después de `<body>` mediante `partials/_google_analytics_body.php`.
+- **No actives GTM y el seguimiento directo GA4 a la vez**: el módulo rechaza ambos activos para evitar doble conteo.
+- Si usas GTM, configura las etiquetas de GA4 dentro del contenedor. El `property_id` sigue siendo necesario solo para el reporte de la Data API.
+- Migración: `database/2026-11-30_add_gtm_google_analytics.sql`.

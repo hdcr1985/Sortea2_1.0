@@ -919,3 +919,11 @@ contraseñas ni tokens:
 - **Seguridad/abuso**: precheck de método/cantidad/números antes de subir la captura; límites por `REMOTE_ADDR` en `rif_rate_limits` (disponibilidad 120/60s, aleatorios 30/60s, subida 5/300s); rechazo/expiración limpian soporte, captura y archivo; `upload/ordenes/*` está en `.gitignore`; `X-Robots-Tag` y `no-store` en la captura.
 - **Validación**: `php -l` y `node --check` OK; Chrome headless verifica selección, búsqueda, azar, métodos, preview, galería, modo oscuro, móvil 390 sin overflow, flujo real con captura y limpieza. SECURITY `ACCEPTED_WITH_RISKS`; QA `ACCEPTED_WITH_RISKS`.
 - **Riesgos**: M2 Medium residual en rifas de gran volumen/offset alto; rate limit depende de `REMOTE_ADDR` (detrás de proxy puede compartir clave); token de checkout reutilizable en fallos; política de retención de comprobantes y capability URL pendientes de decisión de producto.
+
+### ADR-050: Soporte de Google Tag Manager en Google Analytics (2026-11-30)
+- **Decision**: agregar campo y switch para contenedor GTM (`GTM-XXXXXXXX`) al modulo `GoogleAnalytics`, manteniendo GA4 directo como alternativa excluyente.
+- **Database**: migracion `2026-11-30_add_gtm_google_analytics.sql` agrega `ga_gtm_id` y `ga_gtm_activo` a `cab_google_analytics`; configura `GTM-W39GZDXB` y desactiva GA4 directo para evitar doble conteo.
+- **Backend**: `GoogleAnalytics::guardar()` valida `GTM-[A-Z0-9]{4,16}`, exige ID si GTM esta activo y rechaza GTM + GA4 directo simultaneos.
+- **Frontend**: campo `gtm_id`, switch `gtm_activo`, errores inline y exclusion mutua en JS. `partials/_google_analytics.php` renderiza el snippet GTM en el head; `partials/_google_analytics_body.php` agrega el `<noscript>` justo despues de `<body>` en `layouts/main.php`.
+- **Docs**: `GOOGLE_ANALYTICS.md` y `DEPLOYMENT.md` actualizados.
+- **Validacion**: migracion aplicada en `db_sortea2_1`; `php -l` sin errores. Render autenticado y POST real quedan `NOT_RUN` sin credenciales.

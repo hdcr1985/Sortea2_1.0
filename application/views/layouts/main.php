@@ -13,6 +13,8 @@
     data-kt-app-toolbar-enabled="true"
     class="app-default">
 
+<?php $this->load->view('partials/_google_analytics_body'); ?>
+
 <!--begin::Tema claro/oscuro-->
 <script>
     var defaultThemeMode = "light";

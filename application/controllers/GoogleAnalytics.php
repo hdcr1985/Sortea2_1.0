@@ -50,8 +50,22 @@ class GoogleAnalytics extends MY_Controller
         if (($id !== '' && !preg_match('/\AG-[A-Z0-9]{4,29}\z/', $id)) || ($activo && $id === '')) {
             return $this->json(['ok' => FALSE, 'errores' => ['measurement_id' => 'Introduce un ID GA4 válido, por ejemplo G-ABC1234567.']], 422);
         }
+        $gtm_id_post = $this->input->post('gtm_id');
+        $gtm_id = is_string($gtm_id_post) ? strtoupper(trim($gtm_id_post)) : '';
+        $gtm_activo = $this->input->post('gtm_activo') === '1' ? 1 : 0;
+
+        if (($gtm_id !== '' && !preg_match('/\AGTM-[A-Z0-9]{4,16}\z/', $gtm_id)) || ($gtm_activo && $gtm_id === '')) {
+            return $this->json(['ok' => FALSE, 'errores' => ['gtm_id' => 'Introduce un ID de contenedor GTM válido, por ejemplo GTM-ABC1234.']], 422);
+        }
+
+        if ($activo && $gtm_activo) {
+            return $this->json(['ok' => FALSE, 'errores' => ['gtm_activo' => 'Activa GTM o el seguimiento directo GA4, pero no ambos para evitar doble conteo.']], 422);
+        }
+
         $data = [
             'ga_measurement_id' => $id,
+            'ga_gtm_id' => $gtm_id,
+            'ga_gtm_activo' => $gtm_activo,
             'ga_activo' => $activo,
             'ga_page_view' => $this->input->post('page_view') === '1' ? 1 : 0,
             'ga_outbound_click' => $this->input->post('outbound_click') === '1' ? 1 : 0,
@@ -67,7 +81,7 @@ class GoogleAnalytics extends MY_Controller
             $data['ga_reporte_activo'] = $reporte_activo;
         }
         if (!$this->Google_analytics_model->guardar($data)) return $this->json(['ok' => FALSE, 'msg' => 'No se pudo guardar la configuración.'], 500);
-        $this->bitacora('GOOGLE_ANALYTICS_ACTUALIZAR', 'Configuración GA4 actualizada; seguimiento ' . ($activo ? 'activado' : 'desactivado') . '.');
+        $this->bitacora('GOOGLE_ANALYTICS_ACTUALIZAR', 'Configuración GA4 actualizada; seguimiento ' . ($gtm_activo ? 'GTM activo' : ($activo ? 'GA4 directo activo' : 'desactivado')) . '.');
         return $this->json(['ok' => TRUE, 'msg' => 'Configuración de Google Analytics guardada.']);
     }
 

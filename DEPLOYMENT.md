@@ -180,3 +180,17 @@ Errores frecuentes:
 - `403 PERMISSION_DENIED`: agregar la cuenta de servicio como Viewer.
 - `unable to get local issuer certificate`: corregir `CURL_CA_BUNDLE`.
 - `Unexpected token '<'`: el endpoint devolvio HTML; revisar host, sesion o ruta.
+---
+
+## 10. Google Tag Manager (GTM)
+
+`cab_google_analytics` admite un contenedor GTM adicional al GA4 directo.
+
+1. Aplicar `database/2026-11-30_add_gtm_google_analytics.sql` (idempotente).
+2. En **Configuracion > Google Analytics**, registrar el ID `GTM-XXXXXXXX` y
+   activar el switch de GTM.
+3. GTM y el seguimiento directo GA4 son excluyentes: el backend rechaza ambos
+   activos para evitar doble conteo.
+4. El `<noscript>` del contenedor se carga desde
+   `application/views/partials/_google_analytics_body.php`, incluido justo
+   despues de `<body>` en el layout principal.
