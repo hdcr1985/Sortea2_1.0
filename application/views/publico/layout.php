@@ -220,8 +220,10 @@ $robots = isset($robots) && is_string($robots) && trim($robots) !== ''
             }
         }
     </style>
+    <?php $this->load->view('partials/_google_analytics'); ?>
 </head>
 <body>
+<?php $this->load->view('partials/_google_analytics_body'); ?>
 <a class="public-skip-link" href="#contenido-principal">Saltar al contenido principal</a>
 
 <div class="public-shell">
