@@ -152,7 +152,7 @@ class Auth extends CI_Controller
             $usuario['usu_sucursal_id'] = NULL;
         }
 
-        $client_ip = (string)$this->input->ip_address();
+        $client_ip = (string)$this->_resolver_ip_cliente();
         $recent_registrations = $this->db
             ->where('uver_ip_address', $client_ip)
             ->where('uver_tipo', 'email_verification')
@@ -760,7 +760,7 @@ class Auth extends CI_Controller
                         (string)$usuario['usu_id'],
                         hash('sha256', $token),
                         date('Y-m-d H:i:s', time() + 3600),
-                        (string)$this->input->ip_address()
+                        (string)$this->_resolver_ip_cliente()
                     );
 
                     if ($created === 'saved') {
@@ -978,7 +978,7 @@ class Auth extends CI_Controller
                     'usu_2fa_bloqueado_hasta' => $bloqueado_hasta,
                 ]);
 
-                $ip_actual = $this->input->ip_address() ?: '127.0.0.1';
+                $ip_actual = $this->_resolver_ip_cliente() ?: '127.0.0.1';
                 $this->_bitacora(
                     $usuario_db['usu_usuario'],
                     'LOGIN_2FA_BLOQUEO_FUERZA_BRUTA',
@@ -1069,7 +1069,7 @@ class Auth extends CI_Controller
                     'usu_2fa_bloqueado_hasta' => date('Y-m-d H:i:s', strtotime("+{$minutos_bloqueo} minutes")),
                 ]);
                 $this->_bitacora($usuario_db['usu_usuario'], 'LOGIN_2FA_BLOQUEO_FUERZA_BRUTA', "Bloqueo temporal de {$minutos_bloqueo} minutos tras {$intentos} intentos fallidos de 2FA");
-                $this->_enviar_alerta_bloqueo_2fa($usuario_db, $minutos_bloqueo, $this->input->ip_address() ?: '127.0.0.1');
+                $this->_enviar_alerta_bloqueo_2fa($usuario_db, $minutos_bloqueo, $this->_resolver_ip_cliente() ?: '127.0.0.1');
                 $this->session->unset_userdata(['usuario_2fa', 'metodo_2fa', 'codigo_2fa', 'codigo_2fa_expira']);
                 $this->session->set_flashdata('error', "Has superado el límite de {$max_intentos} intentos fallidos. Tu cuenta quedó bloqueada temporalmente por {$minutos_bloqueo} minutos.");
                 return redirect('login');
@@ -1201,7 +1201,7 @@ class Auth extends CI_Controller
         $this->load->model('Plantillas_correo_model');
         $plantilla = $this->Plantillas_correo_model->get_por_codigo('LOGIN_2FA');
 
-        $ip_actual = $this->input->ip_address() ?: '127.0.0.1';
+        $ip_actual = $this->_resolver_ip_cliente() ?: '127.0.0.1';
         $navegador = $this->agent->is_browser()
             ? $this->agent->browser() . ' ' . $this->agent->version()
             : ($this->agent->is_mobile() ? 'Mobile Device' : 'Web Browser');

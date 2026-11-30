@@ -271,7 +271,7 @@ class PlantillasCorreo extends MY_Controller
             '{usuario_correo}'      => $this->usuario['usu_correo'] ?? 'john.doe@example.com',
             '{enlace_accion}'       => base_url('nueva-clave/token_de_prueba_simulado'),
             '{codigo_verificacion}' => '784291',
-            '{ip_direccion}'        => $this->input->ip_address() ?: '200.8.235.48',
+            '{ip_direccion}'        => function_exists('app_resolver_client_ip') ? app_resolver_client_ip($this->input) : ($this->input->ip_address() ?: '200.8.235.48'),
             '{navegador}'           => 'Chrome 122 on Windows 11',
             '{ubicacion}'           => 'New York, USA',
         ];
@@ -331,7 +331,7 @@ class PlantillasCorreo extends MY_Controller
             '{usuario_correo}'      => $email_destino,
             '{enlace_accion}'       => base_url('dashboard'),
             '{codigo_verificacion}' => '592814',
-            '{ip_direccion}'        => $this->input->ip_address() ?: '127.0.0.1',
+            '{ip_direccion}'        => function_exists('app_resolver_client_ip') ? app_resolver_client_ip($this->input) : ($this->input->ip_address() ?: '127.0.0.1'),
             '{navegador}'           => 'Test Web Browser',
             '{ubicacion}'           => 'Test City',
         ];
