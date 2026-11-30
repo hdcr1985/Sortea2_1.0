@@ -133,6 +133,11 @@ class Webhook extends CI_Controller
         $invoice = $this->btcpay_client->request('GET', $invoice_path, $btcpay);
         if (!is_array($invoice) || empty($invoice['id']) || !is_scalar($invoice['id'])) {
             log_message('error', 'BTCPay Webhook: Unable to retrieve invoice ' . $invoice_id . ' from BTCPay API.');
+            $this->_alerta_error_critico(
+                'No se pudo obtener la factura ' . $invoice_id . ' desde la API de BTCPay.',
+                'Webhook',
+                'btcpay_invoice_fetch'
+            );
             set_status_header(502);
             return $this->_json(['error' => 'Unable to verify invoice with BTCPay']);
         }
@@ -307,6 +312,12 @@ class Webhook extends CI_Controller
 
             if ($result === FALSE) {
                 log_message('error', 'BTCPay Webhook: Failed to settle order ' . $order_id . '.');
+                $this->_alerta_error_critico(
+                    'No se pudo liquidar la orden ' . $order_id . ' vía BTCPay. Factura: ' . $invoice_id,
+                    'Webhook',
+                    'btcpay_settle',
+                    $order_id
+                );
                 set_status_header(500);
                 return $this->_json(['error' => 'Unable to settle order']);
             }
@@ -706,6 +717,12 @@ class Webhook extends CI_Controller
 
             if ($result === FALSE) {
                 log_message('error', 'Stripe Webhook: Failed to settle order ' . $order_id . '.');
+                $this->_alerta_error_critico(
+                    'No se pudo liquidar la orden ' . $order_id . ' vía Stripe. Sesión: ' . $session_id,
+                    'Webhook',
+                    'stripe_settle',
+                    $order_id
+                );
                 set_status_header(500);
                 return $this->_json(['error' => 'Unable to settle order']);
             }
@@ -800,6 +817,99 @@ class Webhook extends CI_Controller
             'bit_ip'      => (string)$this->input->ip_address(),
             'bit_date'    => date('Y-m-d H:i:s'),
         ]);
+
+        $this->_alerta_desde_bitacora($accion, $detalle, $usuario_id);
+    }
+
+    private function _alerta_desde_bitacora($accion, $detalle, $usuario_id)
+    {
+        $map = [
+            'COMPRA_PAGO_CONFIRMADO'   => ['payment_confirmed', ['status' => 'Liquidado', 'result' => 'Confirmado']],
+            'COMPRA_PAGO_FRAUDE'       => ['payment_fraud', ['status' => 'Alerta de fraude', 'result' => 'Sospechoso']],
+            'COMPRA_PAGO_CONFLICTO'    => ['payment_failed', ['status' => 'Conflicto de pago', 'result' => 'Conflicto']],
+            'COMPRA_INVOICE_EXPIRADO'  => ['payment_failed', ['status' => 'Expirado', 'result' => 'Expirado']],
+            'COMPRA_INVOICE_INVALIDO'  => ['payment_failed', ['status' => 'Inválido', 'result' => 'Inválido']],
+            'COMPRA_STRIPE_EXPIRADO'   => ['payment_failed', ['status' => 'Expirado', 'result' => 'Expirado']],
+            'COMPRA_STRIPE_RECHAZADO'  => ['payment_failed', ['status' => 'Rechazado', 'result' => 'Rechazado']],
+            'COMPRA_PAGO_TARDIO'       => ['payment_failed', ['status' => 'Pago tardío', 'result' => 'Tardío']],
+        ];
+
+        if (!isset($map[$accion])) {
+            return;
+        }
+
+        try {
+            $this->load->library('alertas_context');
+
+            $detalle_ctx = $this->alertas_context->desde_detalle(
+                (string)$detalle,
+                $map[$accion][1]
+            );
+
+            $orden = $this->_orden_alerta($detalle_ctx['order'] ?? '');
+            $contexto = $this->alertas_context->usuario_con_red_historial($this->_usuario_alerta($usuario_id));
+            $contexto = array_merge($contexto, $this->alertas_context->compra($orden));
+            $contexto = array_merge($contexto, $detalle_ctx);
+
+            $this->alertas_context->emitir($map[$accion][0], $contexto);
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo emitir la alerta de webhook ' . $accion . ': ' . $e->getMessage());
+        }
+    }
+
+    private function _usuario_alerta($usuario_id)
+    {
+        $usuario_id = trim((string)$usuario_id);
+
+        if ($usuario_id === '' || strtoupper($usuario_id) === 'SYSTEM') {
+            return [];
+        }
+
+        $this->load->model('Usuarios_model');
+        $usuario = $this->Usuarios_model->get_sesion_por_id($usuario_id);
+
+        return is_array($usuario) ? $usuario : [];
+    }
+
+    private function _orden_alerta($order_id)
+    {
+        $order_id = trim((string)$order_id);
+
+        if ($order_id === '') {
+            return [];
+        }
+
+        $orden = $this->db
+            ->where('mov_id', $order_id)
+            ->limit(1)
+            ->get('cab_movplanes')
+            ->row_array();
+
+        return is_array($orden) ? $orden : [];
+    }
+
+    private function _alerta($codigo, array $contexto = [])
+    {
+        try {
+            $this->load->library('alertas_context');
+            $this->alertas_context->emitir($codigo, $contexto);
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo emitir la alerta ' . $codigo . ': ' . $e->getMessage());
+        }
+    }
+
+    private function _alerta_error_critico($detalle, $source, $type, $order = '', $status = 'Fallido')
+    {
+        $contexto = [
+            'source' => (string)$source,
+            'type'   => (string)$type,
+            'order'  => (string)$order,
+            'status' => (string)$status,
+            'detail' => (string)$detalle,
+        ];
+
+        $this->_alerta('critical_error', $contexto);
+        $this->_alerta('webhook_error', $contexto);
     }
 
     /**

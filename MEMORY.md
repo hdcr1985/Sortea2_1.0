@@ -932,3 +932,10 @@ contraseñas ni tokens:
 - **Problema**: `Auth` usaba `$this->input->ip_address()` en registro, recuperacion y bloqueo 2FA; detras de Cloudflare eso devuelve la IP del proxy.
 - **Decision**: usar `_resolver_ip_cliente()` (que consume `app_resolver_client_ip` y `CF-Connecting-IP`/`True-Client-IP`/`X-Forwarded-For`) en esos flujos y en el preview de `PlantillasCorreo`.
 - **Validacion**: `php -l` sin errores en `Auth.php` y `PlantillasCorreo.php`. La prueba con cabeceras Cloudflare queda cubierta por el helper compartido `network_helper`. No hay modulo de alertas ni tablas `cab_alertas_*` en este proyecto.
+
+### ADR-052: Módulo de Alertas del Sistema con PushMasters (2026-11-30)
+- **Decisión**: portar el centro de alertas de VerifyCode2.0 a `Sortea2_1.0`, con interfaz, mensajes y plantillas en español.
+- **Base de datos**: migración `2026-11-30_create_alertas_module.sql`; crea `cab_alertas_eventos`, `cab_alertas_envios`, claves `alertas_*` y menú raíz `men_id = 148`, `Alertas/index`, slug `alertas`, con permisos exclusivos del rol `1000` (`mis_id`/`acc_id` `1000_148`).
+- **Backend**: controlador `Alertas`, modelo `Alertas_model`, librerías `System_alertas`, `Alertas_context` y `Push_icons`. Emisión desde `Auth` (registro, verificación, login fallido y bloqueo 2FA), `BuyCredits` (compra `PLAN_COMPRA_CREAR`, fraude y conflicto) y `Webhook` (pago confirmado, fallido, fraude, error y crítico).
+- **Frontend**: vista `pages/alertas/index.php` con KPIs, credenciales cifradas, DataTables server-side de eventos y entregas, modal de plantilla y prueba de conexión.
+- **Validación**: migración aplicada en `db_sortea2_1` (11 eventos); `php -l` sin errores; render de la vista con 11 eventos. Los cambios previos de `MEMORY.md`, `Publico.php` y `publico/rifa.php` quedaron fuera de este commit.

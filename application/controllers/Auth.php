@@ -187,6 +187,8 @@ class Auth extends CI_Controller
             return redirect('registro');
         }
 
+        $this->_emitir_alerta('user_registered', $this->_contexto_alerta_usuario($usuario, $client_ip));
+
         $email_sent = $this->_enviar_verificacion_correo($usuario, $token, $mail_settings);
         if (!$email_sent) {
             $this->session->set_flashdata('error', 'Your account is pending verification, but we could not send the email. Use the resend verification option.');
@@ -275,10 +277,13 @@ class Auth extends CI_Controller
         if (preg_match('/^[a-f0-9]{64}$/', $token) !== 1 || !$this->_tabla_tokens_disponible()) {
             $result = 'invalid';
         } else {
-            $result = $this->Usuarios_model->verificar_correo_por_token(hash('sha256', $token));
+            $token_hash = hash('sha256', $token);
+            $contexto_verificacion = $this->_contexto_alerta_verificacion($token_hash);
+            $result = $this->Usuarios_model->verificar_correo_por_token($token_hash);
         }
 
         if ($result === 'verified') {
+            $this->_emitir_alerta('user_verified', $contexto_verificacion ?? []);
             $this->session->set_flashdata('success', 'Email verified. Your account is now active and you can sign in.');
         } elseif ($result === 'expired') {
             $this->session->set_flashdata('error', 'The link has expired. Please request a new one.');
@@ -357,6 +362,9 @@ class Auth extends CI_Controller
         if (!$clave_valida) {
             $this->session->set_flashdata('error', 'Incorrect password.');
             $this->_bitacora($usuario['usu_usuario'], 'LOGIN_FALLIDO', 'Contraseña incorrecta');
+            $contexto_alerta = $this->_contexto_alerta_usuario($usuario, $this->_resolver_ip_cliente());
+            $contexto_alerta['detail'] = 'Contraseña incorrecta.';
+            $this->_emitir_alerta('login_failed', $contexto_alerta);
             redirect('login');
         }
 
@@ -1303,6 +1311,12 @@ class Auth extends CI_Controller
      */
     private function _enviar_alerta_bloqueo_2fa(array $usuario, $minutos_bloqueo, $ip)
     {
+        $contexto_alerta = $this->_contexto_alerta_usuario($usuario, $ip);
+        $contexto_alerta['status'] = 'Bloqueado temporalmente';
+        $contexto_alerta['detail'] = 'Bloqueo temporal tras 5 intentos fallidos de 2FA ('
+            . (int)$minutos_bloqueo . ' minutos).';
+        $this->_emitir_alerta('security_2fa_lockout', $contexto_alerta);
+
         $correo_destino = trim((string)($usuario['usu_correo'] ?? ''));
         if ($correo_destino === '' || !filter_var($correo_destino, FILTER_VALIDATE_EMAIL)) {
             return FALSE;
@@ -1633,6 +1647,63 @@ class Auth extends CI_Controller
         $debug = trim(strip_tags((string)$this->email->print_debugger(['headers', 'subject'])));
         log_message('error', 'No se pudo enviar la verificación de correo al usuario ' . (string)($usuario['usu_id'] ?? '') . '. ' . $debug);
         return FALSE;
+    }
+
+    /** Emite una alerta del catálogo sin afectar el flujo principal. */
+    private function _emitir_alerta($codigo, array $contexto = [])
+    {
+        try {
+            $this->load->library('alertas_context');
+
+            return $this->alertas_context->emitir($codigo, $contexto);
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo emitir la alerta ' . $codigo . ': ' . $e->getMessage());
+            return ['ok' => FALSE, 'status' => 0, 'error' => 'exception', 'skipped' => FALSE];
+        }
+    }
+
+    /** Contexto de alerta para un usuario y su conexión. */
+    private function _contexto_alerta_usuario(array $usuario, $ip = NULL)
+    {
+        try {
+            $this->load->library('alertas_context');
+
+            return $this->alertas_context->usuario($usuario, $ip);
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo construir el contexto de alerta: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /** Contexto de alerta para una verificación por token. */
+    private function _contexto_alerta_verificacion($token_hash)
+    {
+        try {
+            $select = 'u.usu_id, u.usu_nombre, u.usu_usuario, u.usu_correo, u.usu_celular, v.uver_ip_address';
+
+            if ($this->db->field_exists('usu_apellido', 'cab_usuarios')) {
+                $select .= ', u.usu_apellido';
+            }
+
+            $row = $this->db
+                ->select($select)
+                ->from('cab_usuario_verificacion v')
+                ->join('cab_usuarios u', 'u.usu_id = v.uver_usuario_id', 'inner')
+                ->where('v.uver_token_hash', $token_hash)
+                ->where('v.uver_tipo', 'email_verification')
+                ->limit(1)
+                ->get()
+                ->row_array();
+
+            if (empty($row)) {
+                return [];
+            }
+
+            return $this->_contexto_alerta_usuario($row, (string)($row['uver_ip_address'] ?? ''));
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo construir el contexto de verificación: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /** Registra un evento en cab_bitacora */

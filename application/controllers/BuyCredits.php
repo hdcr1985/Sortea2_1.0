@@ -1569,5 +1569,41 @@ class BuyCredits extends MY_Controller
             'msg'          => 'Factura generada correctamente.',
         ]);
     }
+
+    /**
+     * Bitácora + alertas de compras/pagos.
+     */
+    protected function bitacora($accion, $detalle = '')
+    {
+        parent::bitacora($accion, $detalle);
+
+        $map = [
+            'PLAN_COMPRA_CREAR'     => ['purchase_created', ['status' => 'Pendiente de pago']],
+            'COMPRA_PAGO_FRAUDE'    => ['payment_fraud', ['status' => 'Alerta de fraude']],
+            'COMPRA_PAGO_CONFLICTO' => ['payment_failed', ['status' => 'Conflicto de pago']],
+        ];
+
+        if (!isset($map[$accion])) {
+            return;
+        }
+
+        try {
+            $this->load->library('alertas_context');
+
+            $ip = function_exists('app_resolver_client_ip')
+                ? app_resolver_client_ip($this->input)
+                : $this->input->ip_address();
+
+            $contexto = $this->alertas_context->usuario(is_array($this->usuario) ? $this->usuario : [], $ip);
+            $contexto = array_merge(
+                $contexto,
+                $this->alertas_context->desde_detalle((string)$detalle, $map[$accion][1])
+            );
+
+            $this->alertas_context->emitir($map[$accion][0], $contexto);
+        } catch (\Throwable $e) {
+            log_message('error', 'No se pudo emitir la alerta de compra ' . $accion . ': ' . $e->getMessage());
+        }
+    }
 }
 
