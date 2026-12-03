@@ -4,7 +4,19 @@ $auth_layout = 'classic';
 $old         = is_array($old ?? NULL) ? $old : [];
 $errores     = is_array($errores ?? NULL) ? $errores : [];
 $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' => $page_title]);
+$registration_captcha = is_array($registration_captcha ?? NULL) ? $registration_captcha : [];
 ?>
+
+<style>
+.registration-honeypot {
+    position: absolute !important;
+    left: -10000px !important;
+    top: auto !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+}
+</style>
 
 <!--begin::Logo del proyecto-->
 <div class="text-center mb-8">
@@ -97,6 +109,11 @@ $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' =>
         <form class="form w-100" method="POST" action="<?php echo base_url('registro/enviar'); ?>" id="kt_sign_up_form">
             <input type="hidden" name="registration_csrf" value="<?php echo htmlspecialchars($registration_csrf, ENT_QUOTES, 'UTF-8'); ?>" />
 
+            <div class="registration-honeypot" aria-hidden="true">
+                <label for="reg_website">Website</label>
+                <input type="text" id="reg_website" name="website" tabindex="-1" autocomplete="off" />
+            </div>
+
             <!--begin::Campo Nombre-->
             <div class="fv-row mb-5">
                 <label class="form-label fs-7 fw-semibold text-gray-800 mb-1">Full name</label>
@@ -104,6 +121,7 @@ $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' =>
                     name="usu_nombre"
                     maxlength="100"
                     placeholder="Your full name"
+                    autocomplete="name"
                     class="form-control form-control-solid bg-transparent"
                     value="<?php echo htmlspecialchars((string)($old['usu_nombre'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
                     required />
@@ -198,6 +216,16 @@ $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' =>
                 <?php if (!empty($errores['clave_confirm'])): ?><div class="text-danger fs-8 mt-1"><?php echo htmlspecialchars($errores['clave_confirm'], ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
             </div>
             <!--end::Confirmar Contraseña-->
+
+            <?php if (($registration_captcha['provider'] ?? '') === 'turnstile' && !empty($registration_captcha['site_key'])): ?>
+            <div class="d-flex flex-column align-items-center mb-5">
+                <div class="cf-turnstile"
+                    data-sitekey="<?php echo htmlspecialchars((string)$registration_captcha['site_key'], ENT_QUOTES, 'UTF-8'); ?>"
+                    data-theme="auto"></div>
+                <div class="text-muted fs-9 mt-2">Protected by Cloudflare Turnstile.</div>
+            </div>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+            <?php endif; ?>
 
             <!--begin::Boton Crear Cuenta-->
             <div class="d-grid mb-4">

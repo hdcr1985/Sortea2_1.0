@@ -329,6 +329,83 @@ $errores = $errores ?? [];
     </div>
     <!--end::Card 4: Visor de Errores (Logs)-->
 
+    <!--begin::Card 5: Registro Público y CAPTCHA-->
+    <div class="card card-flush shadow-sm mb-6 mb-xl-9">
+        <div class="card-header border-0 pt-6">
+            <div class="card-title">
+                <div class="d-flex align-items-center">
+                    <div class="symbol symbol-40px symbol-circle bg-light-primary me-3">
+                        <i class="ki-duotone ki-shield-tick fs-2 text-primary"><span class="path1"></span><span class="path2"></span></i>
+                    </div>
+                    <div class="d-flex flex-column">
+                        <h3 class="card-label fw-bold text-gray-900 fs-4 mb-0">Registro Público y CAPTCHA</h3>
+                        <span class="text-muted fw-semibold fs-7">Protege el formulario de registro con Cloudflare Turnstile</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card-body pt-0">
+            <!-- Switch Activar CAPTCHA -->
+            <div class="d-flex flex-stack py-4 border-bottom border-gray-200">
+                <div class="d-flex flex-column pe-4">
+                    <span class="fs-6 fw-bold text-gray-900">Activar CAPTCHA en el registro público</span>
+                    <span class="fs-7 text-muted">Si está activo, el registro exigirá un token válido de Turnstile. Los intentos bloqueados se auditan en <code>cab_registro_intentos</code>.</span>
+                    <?php if (!empty($errores['registration_captcha_activo'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_activo']); ?></div><?php endif; ?>
+                </div>
+                <div class="form-check form-switch form-check-custom form-check-solid">
+                    <input type="hidden" name="registration_captcha_activo" value="0" />
+                    <input class="form-check-input" type="checkbox" name="registration_captcha_activo" value="1" id="registration_captcha_activo_switch" <?php echo (string)($settings['registration_captcha_activo'] ?? '') === '1' ? 'checked' : ''; ?> />
+                </div>
+            </div>
+
+            <div class="row g-4 my-3">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold fs-7" for="registration_captcha_provider">Proveedor</label>
+                    <select name="registration_captcha_provider" id="registration_captcha_provider" class="form-select form-select-solid">
+                        <option value="turnstile" <?php echo in_array((string)($settings['registration_captcha_provider'] ?? ''), ['', 'turnstile'], TRUE) ? 'selected' : ''; ?>>Cloudflare Turnstile</option>
+                    </select>
+                    <div class="form-text fs-8">Actualmente solo Turnstile está integrado.</div>
+                    <?php if (!empty($errores['registration_captcha_provider'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_provider']); ?></div><?php endif; ?>
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold fs-7" for="registration_captcha_site_key">Site Key</label>
+                    <input type="text" name="registration_captcha_site_key" id="registration_captcha_site_key" class="form-control form-control-solid" value="<?php echo htmlspecialchars((string)($settings['registration_captcha_site_key'] ?? '')); ?>" placeholder="0x4AAAAA..." autocomplete="off" />
+                    <div class="form-text fs-8">Clave pública del sitio Turnstile.</div>
+                    <?php if (!empty($errores['registration_captcha_site_key'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_site_key']); ?></div><?php endif; ?>
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold fs-7" for="registration_captcha_secret">Secret Key</label>
+                    <input type="password" name="registration_captcha_secret" id="registration_captcha_secret" class="form-control form-control-solid" value="" placeholder="<?php echo !empty($has_captcha_secret) ? 'Dejar vacío para conservar el secret actual' : 'Pega el secret de Turnstile'; ?>" autocomplete="new-password" />
+                    <div class="form-text fs-8">Se guarda cifrado con AES-256-GCM. El valor actual nunca se muestra.</div>
+                    <?php if (!empty($errores['registration_captcha_secret'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_secret']); ?></div><?php endif; ?>
+                </div>
+
+                <div class="col-md-4 d-flex align-items-center">
+                    <span class="badge <?php echo !empty($has_captcha_secret) ? 'badge-light-success' : 'badge-light-warning'; ?> fw-bold px-3 py-2">
+                        <span class="bullet bullet-dot <?php echo !empty($has_captcha_secret) ? 'bg-success' : 'bg-warning'; ?> me-1"></span>
+                        <?php echo !empty($has_captcha_secret) ? 'Secret configurado' : 'Sin secret guardado'; ?>
+                    </span>
+                </div>
+            </div>
+
+            <div class="separator separator-dashed my-5"></div>
+
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-3 rounded border border-gray-200 bg-light p-4">
+                <div class="d-flex align-items-start">
+                    <i class="ki-duotone ki-information-4 fs-2 text-primary me-3"><span class="path1"></span><span class="path2"></span><span class="path3"></span></i>
+                    <span class="fs-7 text-gray-700">Obtén el site key y el secret en el panel de Cloudflare Turnstile. Estos valores reemplazan el fallback de <code>.env</code>; si dejas el secret vacío se conserva el último guardado.</span>
+                </div>
+                <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank" rel="noopener" class="btn btn-sm btn-light-primary fw-semibold px-4 text-nowrap">
+                    <i class="ki-duotone ki-exit-up fs-4 me-1"><span class="path1"></span><span class="path2"></span></i> Abrir Turnstile
+                </a>
+            </div>
+        </div>
+    </div>
+    <!--end::Card 5: Registro Público y CAPTCHA-->
+
     <!--begin::Botones de acción flotantes / footer-->
     <div class="d-flex justify-content-end mb-10">
         <button type="submit" id="kt_config_general_submit" class="btn btn-sm btn-primary fw-semibold px-4 py-2" <?php echo empty($tabla_disponible) ? 'disabled' : ''; ?>>

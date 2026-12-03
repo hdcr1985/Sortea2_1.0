@@ -40,6 +40,13 @@ class Configuracion_general_model extends CI_Model
         'logs_reporte_activo'        => '1',
         'logs_reporte_dias'          => '7',
         'logs_reporte_max_entradas'  => '500',
+
+        // Registro público: CAPTCHA (Cloudflare Turnstile)
+        // El secret se guarda cifrado con Secret_crypto.
+        'registration_captcha_activo'   => '',
+        'registration_captcha_provider' => '',
+        'registration_captcha_site_key' => '',
+        'registration_captcha_secret'   => '',
     ];
 
     public function tabla_existe()
@@ -104,6 +111,7 @@ class Configuracion_general_model extends CI_Model
             // Tipos declarados por la migración que no deben inferirse por valor.
             $tipos_fijos = [
                 'logs_reporte_activo' => 'bool',
+                'registration_captcha_activo' => 'bool',
             ];
             $tipo = $tipos_fijos[$key] ?? (is_numeric($valor) ? 'number' : 'text');
 

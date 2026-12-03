@@ -81,12 +81,16 @@ class Auth extends CI_Controller
             return;
         }
 
+        $this->load->library('registration_guard');
+        $this->session->set_userdata('public_registration_started_at', time());
+
         $this->load->view('auth/registro', $this->_auth_view_data([
             'errores' => $this->session->flashdata('errores') ?: [],
             'old' => $this->session->flashdata('old') ?: [],
             'error' => $this->session->flashdata('error'),
             'success' => $this->session->flashdata('success'),
             'registration_csrf' => $this->_crear_token_csrf_registro(),
+            'registration_captcha' => $this->registration_guard->captcha_view_config(),
         ]));
     }
 
@@ -110,12 +114,12 @@ class Auth extends CI_Controller
         }
 
         $data = [
-            'usu_nombre' => trim((string)$this->input->post('usu_nombre', TRUE)),
-            'usu_apellido' => trim((string)$this->input->post('usu_apellido', TRUE)),
-            'usu_usuario' => trim((string)$this->input->post('usu_usuario', TRUE)),
-            'usu_correo' => strtolower(trim((string)$this->input->post('usu_correo', TRUE))),
-            'usu_clave' => (string)$this->input->post('usu_clave'),
-            'clave_confirm' => (string)$this->input->post('clave_confirm'),
+            'usu_nombre' => $this->_post_text('usu_nombre'),
+            'usu_apellido' => $this->_post_text('usu_apellido'),
+            'usu_usuario' => $this->_post_text('usu_usuario'),
+            'usu_correo' => strtolower($this->_post_text('usu_correo')),
+            'usu_clave' => $this->_post_secret('usu_clave'),
+            'clave_confirm' => $this->_post_secret('clave_confirm'),
         ];
         $errores = $this->_validar_registro_publico($data);
 
@@ -127,6 +131,43 @@ class Auth extends CI_Controller
                 'usu_usuario' => $data['usu_usuario'],
                 'usu_correo' => $data['usu_correo'],
             ]);
+            return redirect('registro');
+        }
+
+        $this->load->library('registration_guard');
+        $client_ip = (string)$this->_resolver_ip_cliente();
+        $honeypot = $this->input->post('website', TRUE);
+        $captcha_token = $this->input->post('cf-turnstile-response', TRUE);
+
+        $guard = $this->registration_guard->evaluate([
+            'name'          => $data['usu_nombre'],
+            'username'      => $data['usu_usuario'],
+            'email'         => $data['usu_correo'],
+            'ip'            => $client_ip,
+            'user_agent'    => $this->input->user_agent(),
+            'website'       => is_scalar($honeypot) ? (string)$honeypot : '',
+            'started_at'    => (int)$this->session->userdata('public_registration_started_at'),
+            'captcha_token' => is_scalar($captcha_token) ? (string)$captcha_token : '',
+        ]);
+
+        if (empty($guard['ok'])) {
+            $this->registration_guard->record_attempt(
+                $client_ip,
+                $data['usu_correo'],
+                'blocked',
+                (string)($guard['reason'] ?? ''),
+                $this->input->user_agent()
+            );
+
+            $this->session->set_flashdata('error', (string)($guard['message'] ?? 'We could not process this registration. Please try again later.'));
+            $this->session->set_flashdata('old', [
+                'usu_nombre' => $data['usu_nombre'],
+                'usu_apellido' => $data['usu_apellido'],
+                'usu_usuario' => $data['usu_usuario'],
+                'usu_correo' => $data['usu_correo'],
+            ]);
+            $this->session->unset_userdata('public_registration_started_at');
+
             return redirect('registro');
         }
 
@@ -152,17 +193,6 @@ class Auth extends CI_Controller
             $usuario['usu_sucursal_id'] = NULL;
         }
 
-        $client_ip = (string)$this->_resolver_ip_cliente();
-        $recent_registrations = $this->db
-            ->where('uver_ip_address', $client_ip)
-            ->where('uver_tipo', 'email_verification')
-            ->where('uver_created_at >=', date('Y-m-d H:i:s', time() - 3600))
-            ->count_all_results('cab_usuario_verificacion');
-        if ($recent_registrations >= 5) {
-            $this->session->set_flashdata('error', 'The temporary registration limit for this connection has been reached. Please try again later.');
-            return redirect('registro');
-        }
-
         $token = bin2hex(random_bytes(32));
         $now = date('Y-m-d H:i:s');
         $this->db->trans_begin();
@@ -182,12 +212,27 @@ class Auth extends CI_Controller
 
         if (!$verification_created || !$this->db->trans_status() || !$this->db->trans_commit()) {
             $this->db->trans_rollback();
+            $this->registration_guard->record_attempt(
+                $client_ip,
+                $data['usu_correo'],
+                'error',
+                'db_error',
+                $this->input->user_agent()
+            );
+            $this->session->unset_userdata('public_registration_started_at');
             log_message('error', 'No se pudo crear un registro público ni su token de verificación.');
             $this->session->set_flashdata('error', 'We could not complete your registration. Please try again.');
             return redirect('registro');
         }
 
-        $this->_emitir_alerta('user_registered', $this->_contexto_alerta_usuario($usuario, $client_ip));
+        $this->registration_guard->record_attempt(
+            $client_ip,
+            $data['usu_correo'],
+            'allowed',
+            '',
+            $this->input->user_agent()
+        );
+        $this->session->unset_userdata('public_registration_started_at');
 
         $email_sent = $this->_enviar_verificacion_correo($usuario, $token, $mail_settings);
         if (!$email_sent) {
@@ -210,7 +255,7 @@ class Auth extends CI_Controller
             return redirect('registro/resultado');
         }
 
-        $correo = strtolower(trim((string)$this->input->post('usu_correo', TRUE)));
+        $correo = strtolower($this->_post_text('usu_correo'));
         if (filter_var($correo, FILTER_VALIDATE_EMAIL) !== FALSE && $this->_tabla_tokens_disponible()) {
             $pending = $this->Usuarios_model->get_verificacion_pendiente_por_correo($correo);
             if (!empty($pending)) {
@@ -273,7 +318,7 @@ class Auth extends CI_Controller
             return redirect('registro/resultado');
         }
 
-        $token = (string)$this->input->post('token', TRUE);
+        $token = $this->_post_text('token');
         if (preg_match('/^[a-f0-9]{64}$/', $token) !== 1 || !$this->_tabla_tokens_disponible()) {
             $result = 'invalid';
         } else {
@@ -283,6 +328,9 @@ class Auth extends CI_Controller
         }
 
         if ($result === 'verified') {
+            if (!empty($contexto_verificacion)) {
+                $this->_emitir_alerta('user_registered', $contexto_verificacion);
+            }
             $this->_emitir_alerta('user_verified', $contexto_verificacion ?? []);
             $this->session->set_flashdata('success', 'Email verified. Your account is now active and you can sign in.');
         } elseif ($result === 'expired') {
@@ -1553,9 +1601,13 @@ class Auth extends CI_Controller
     {
         $errores = [];
         foreach (['usu_nombre' => 'Full name'] as $field => $label) {
+            $length = function_exists('mb_strlen')
+                ? mb_strlen((string)$data[$field], 'UTF-8')
+                : strlen((string)$data[$field]);
+
             if ($data[$field] === '') {
                 $errores[$field] = $label . ' is required.';
-            } elseif (strlen($data[$field]) > 100) {
+            } elseif ($length > 100) {
                 $errores[$field] = $label . ' cannot exceed 100 characters.';
             }
         }
@@ -1881,6 +1933,28 @@ class Auth extends CI_Controller
         }
 
         return $this->Menus_model->get_url_inicio_login($rol_id);
+    }
+
+    /**
+     * @param  string $key
+     * @return string
+     */
+    private function _post_text($key)
+    {
+        $value = $this->input->post($key, TRUE);
+
+        return is_scalar($value) ? trim((string)$value) : '';
+    }
+
+    /**
+     * @param  string $key
+     * @return string
+     */
+    private function _post_secret($key)
+    {
+        $value = $this->input->post($key, FALSE);
+
+        return is_scalar($value) ? (string)$value : '';
     }
 
     private function _auth_view_data(array $extra = [])

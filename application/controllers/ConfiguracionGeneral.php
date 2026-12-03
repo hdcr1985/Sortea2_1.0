@@ -7,6 +7,7 @@ class ConfiguracionGeneral extends MY_Controller
     {
         parent::__construct();
         $this->load->model('Configuracion_general_model');
+        $this->load->library('secret_crypto');
         $this->page_title = 'Configuración General';
         $this->breadcrumb = [
             ['titulo' => 'Inicio', 'url' => base_url('dashboard')],
@@ -17,13 +18,16 @@ class ConfiguracionGeneral extends MY_Controller
     public function index()
     {
         $settings = $this->Configuracion_general_model->get_settings();
+        $has_captcha_secret = (string)($settings['registration_captcha_secret'] ?? '') !== '';
+        unset($settings['registration_captcha_secret']);
 
         $datos = [
-            'settings'         => $settings,
-            'tabla_disponible' => $this->Configuracion_general_model->tabla_existe(),
-            'success'          => $this->session->flashdata('success'),
-            'error'            => $this->session->flashdata('error'),
-            'errores'          => $this->session->flashdata('errores') ?: [],
+            'settings'           => $settings,
+            'has_captcha_secret' => $has_captcha_secret,
+            'tabla_disponible'   => $this->Configuracion_general_model->tabla_existe(),
+            'success'            => $this->session->flashdata('success'),
+            'error'              => $this->session->flashdata('error'),
+            'errores'            => $this->session->flashdata('errores') ?: [],
         ];
 
         $this->render('pages/configuracion_general/index', $datos);
@@ -51,6 +55,18 @@ class ConfiguracionGeneral extends MY_Controller
         $logs_activo = ($logs_activo_raw === '1') ? '1' : '0';
         $logs_dias   = is_scalar($logs_dias_raw) ? trim((string)$logs_dias_raw) : '';
         $logs_max    = is_scalar($logs_max_raw) ? trim((string)$logs_max_raw) : '';
+
+        $captcha_activo_raw = $this->input->post('registration_captcha_activo');
+        $captcha_activo = ($captcha_activo_raw === '1') ? '1' : '0';
+
+        $captcha_provider_raw = $this->input->post('registration_captcha_provider', TRUE);
+        $captcha_provider = is_scalar($captcha_provider_raw) ? strtolower(trim((string)$captcha_provider_raw)) : '';
+
+        $captcha_site_raw = $this->input->post('registration_captcha_site_key', TRUE);
+        $captcha_site_key = is_scalar($captcha_site_raw) ? trim((string)$captcha_site_raw) : '';
+
+        $captcha_secret_raw = $this->input->post('registration_captcha_secret', FALSE);
+        $captcha_secret = is_scalar($captcha_secret_raw) ? (string)$captcha_secret_raw : '';
 
         $data = [
             // Empresa
@@ -80,6 +96,11 @@ class ConfiguracionGeneral extends MY_Controller
             'banner_activo'             => $this->input->post('banner_activo') === '1' ? '1' : '0',
             'banner_tipo'               => trim((string)$this->input->post('banner_tipo', TRUE)),
             'banner_texto'              => trim((string)$this->input->post('banner_texto', TRUE)),
+
+            // Registro público: CAPTCHA
+            'registration_captcha_activo'   => $captcha_activo,
+            'registration_captcha_provider' => $captcha_provider,
+            'registration_captcha_site_key' => $captcha_site_key,
         ];
 
         if ($logs_activo_raw !== NULL) {
@@ -127,6 +148,44 @@ class ConfiguracionGeneral extends MY_Controller
             $errores['logs_reporte_max_entradas'] = 'El máximo de entradas debe ser un entero entre 50 y 5000.';
         }
 
+        // CAPTCHA del registro público
+        $captcha_secret_stored = (string)$this->Configuracion_general_model->get_valor('registration_captcha_secret', '') !== '';
+        $captcha_has_secret = $captcha_secret_stored || $captcha_secret !== '';
+
+        if (!in_array($captcha_provider, ['', 'turnstile'], TRUE)) {
+            $errores['registration_captcha_provider'] = 'Selecciona un proveedor de CAPTCHA válido.';
+        }
+
+        if ($captcha_site_key !== '' && !preg_match('/^0x[0-9A-Za-z_-]{10,}$/', $captcha_site_key)) {
+            $errores['registration_captcha_site_key'] = 'El site key de Turnstile no tiene un formato válido.';
+        }
+
+        if ($captcha_secret !== '' && !preg_match('/^[0-9A-Za-z_-]{20,100}$/', $captcha_secret)) {
+            $errores['registration_captcha_secret'] = 'El secret de Turnstile no tiene un formato válido.';
+        }
+
+        if ($captcha_activo === '1') {
+            if ($captcha_provider !== 'turnstile') {
+                $errores['registration_captcha_provider'] = 'Selecciona Cloudflare Turnstile para activar el CAPTCHA.';
+            }
+            if ($captcha_site_key === '') {
+                $errores['registration_captcha_site_key'] = 'El site key es obligatorio para activar el CAPTCHA.';
+            }
+            if (!$captcha_has_secret) {
+                $errores['registration_captcha_secret'] = 'El secret key es obligatorio para activar el CAPTCHA.';
+            }
+        }
+
+        if ($captcha_secret !== '' && empty($errores['registration_captcha_secret'])) {
+            $cifrado = $this->secret_crypto->encrypt($captcha_secret);
+
+            if ($cifrado === '') {
+                $errores['registration_captcha_secret'] = 'No se pudo cifrar el secret. Verifica la encryption_key del sistema.';
+            } else {
+                $data['registration_captcha_secret'] = $cifrado;
+            }
+        }
+
         if (!empty($errores)) {
             $this->session->set_flashdata('errores', $errores);
             $this->session->set_flashdata('error', 'Por favor corrige los campos indicados.');
@@ -138,7 +197,11 @@ class ConfiguracionGeneral extends MY_Controller
             return redirect($this->module_path());
         }
 
-        $this->bitacora('CONFIGURACION_GENERAL_ACTUALIZAR', 'Se actualizaron los parámetros generales y financieros del sistema.');
+        $this->bitacora(
+            'CONFIGURACION_GENERAL_ACTUALIZAR',
+            'Se actualizaron los parámetros generales y financieros del sistema. CAPTCHA del registro: '
+                . ($captcha_activo === '1' ? 'activo' : 'inactivo') . '.'
+        );
         $this->session->set_flashdata('success', 'Configuración general guardada exitosamente.');
         redirect($this->module_path());
     }
