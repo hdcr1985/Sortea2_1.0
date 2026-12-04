@@ -38,6 +38,7 @@ class Webhook extends CI_Controller
         $content_length = (int)($this->input->server('CONTENT_LENGTH') ?? 0);
         if ($content_length > self::MAX_PAYLOAD_BYTES) {
             log_message('error', 'BTCPay Webhook: Payload exceeds the allowed size.');
+            $this->_alerta_webhook_error('Payload exceeds the allowed size.', 'btcpay_payload_size');
             set_status_header(413);
             return $this->_json(['error' => 'Payload too large']);
         }
@@ -45,6 +46,7 @@ class Webhook extends CI_Controller
         $raw_body = file_get_contents('php://input');
         if ($raw_body === FALSE || $raw_body === '' || strlen($raw_body) > self::MAX_PAYLOAD_BYTES) {
             log_message('error', 'BTCPay Webhook: Empty or oversized payload.');
+            $this->_alerta_webhook_error('Empty or oversized payload.', 'btcpay_payload');
             set_status_header(400);
             return $this->_json(['error' => 'Invalid payload']);
         }
@@ -54,6 +56,7 @@ class Webhook extends CI_Controller
 
         if (!$this->btcpay_client->configuracion_webhook_valida($btcpay)) {
             log_message('error', 'BTCPay Webhook: Gateway configuration is missing or insecure.');
+            $this->_alerta_webhook_error('Gateway configuration is missing or insecure.', 'btcpay_config');
             set_status_header(500);
             return $this->_json(['error' => 'Gateway configuration unavailable']);
         }
@@ -62,6 +65,7 @@ class Webhook extends CI_Controller
         $sig_header = trim((string)($this->input->server('HTTP_BTCPAY_SIG') ?? ''));
         if ($sig_header === '') {
             log_message('error', 'BTCPay Webhook: Missing BTCPay-Sig header.');
+            $this->_alerta_webhook_error('Missing BTCPay-Sig header.', 'btcpay_signature_missing');
             set_status_header(403);
             return $this->_json(['error' => 'Missing cryptographic signature']);
         }
@@ -72,6 +76,7 @@ class Webhook extends CI_Controller
 
         if (!preg_match('/^[a-f0-9]{64}$/i', $sig_header)) {
             log_message('error', 'BTCPay Webhook: Malformed BTCPay-Sig header.');
+            $this->_alerta_webhook_error('Malformed BTCPay-Sig header.', 'btcpay_signature_format');
             set_status_header(403);
             return $this->_json(['error' => 'Invalid signature format']);
         }
@@ -79,6 +84,7 @@ class Webhook extends CI_Controller
         $expected = hash_hmac('sha256', $raw_body, trim((string)$btcpay['pas_webhook_secret']));
         if (!hash_equals($expected, strtolower($sig_header))) {
             log_message('error', 'BTCPay Webhook: Invalid signature hash.');
+            $this->_alerta_webhook_error('Invalid signature hash.', 'btcpay_signature_invalid');
             set_status_header(403);
             return $this->_json(['error' => 'Invalid signature']);
         }
@@ -87,6 +93,7 @@ class Webhook extends CI_Controller
         $event = json_decode($raw_body, TRUE);
         if (json_last_error() !== JSON_ERROR_NONE || !is_array($event)) {
             log_message('error', 'BTCPay Webhook: Invalid JSON payload.');
+            $this->_alerta_webhook_error('Invalid JSON payload.', 'btcpay_payload');
             set_status_header(400);
             return $this->_json(['error' => 'Invalid JSON structure']);
         }
@@ -96,12 +103,14 @@ class Webhook extends CI_Controller
 
         if ($event_type === '' || $invoice_id === '' || strlen($event_type) > 100 || strlen($invoice_id) > 100) {
             log_message('error', 'BTCPay Webhook: Invalid or incomplete JSON payload.');
+            $this->_alerta_webhook_error('Invalid or incomplete JSON payload.', 'btcpay_payload');
             set_status_header(400);
             return $this->_json(['error' => 'Invalid JSON structure']);
         }
 
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $invoice_id)) {
             log_message('error', 'BTCPay Webhook: Invalid invoiceId format.');
+            $this->_alerta_webhook_error('Invalid invoiceId format.', 'btcpay_invoice_id');
             set_status_header(400);
             return $this->_json(['error' => 'Invalid invoice reference']);
         }
@@ -110,6 +119,7 @@ class Webhook extends CI_Controller
         $event_store = isset($event['storeId']) && is_scalar($event['storeId']) ? (string)$event['storeId'] : '';
         if ($event_store === '' || !hash_equals((string)$btcpay['pas_store_id'], $event_store)) {
             log_message('error', 'BTCPay Webhook: Store ID mismatch.');
+            $this->_alerta_webhook_error('Store ID mismatch.', 'btcpay_store_mismatch');
             set_status_header(403);
             return $this->_json(['error' => 'Store ID mismatch']);
         }
@@ -359,33 +369,64 @@ class Webhook extends CI_Controller
             }
             $this->_registrar_bitacora(
                 'COMPRA_PAGO_RECIBIDO',
-                'BTCPay payment in process for Order #' . $order_id . '. Status: ' . $substatus . ' | Coin: ' . $payment_method,
+                'BTCPay payment in process for Order #' . $order_id . '. Status: ' . $substatus
+                    . ' | Coin: ' . $payment_method . ' | Invoice: ' . $invoice_id,
                 $order['mov_idusuario']
             );
         } elseif ($event_type === 'InvoiceExpired') {
-            if ($invoice_status !== 'Expired' || !in_array($current_status, $pending_statuses, TRUE)) {
+            if ($invoice_status !== 'Expired') {
                 set_status_header(200);
-                return $this->_json(['status' => 'ignored', 'reason' => 'order_not_payable']);
+                return $this->_json(['status' => 'ignored', 'reason' => 'invoice_status_mismatch']);
             }
 
-            if (!$this->Buy_credits_model->actualizar_estado_pago($order_id, $invoice_id, 'Expired')) {
+            $order_pending = in_array($current_status, $pending_statuses, TRUE);
+
+            if ($order_pending
+                && !$this->Buy_credits_model->actualizar_estado_pago($order_id, $invoice_id, 'Expired')) {
                 log_message('error', 'BTCPay Webhook: Failed to mark order ' . $order_id . ' as expired.');
                 set_status_header(500);
                 return $this->_json(['error' => 'Unable to update order']);
             }
-            $this->_registrar_bitacora('COMPRA_INVOICE_EXPIRADO', 'BTCPay invoice expired for Order #' . $order_id, $order['mov_idusuario']);
-        } elseif ($event_type === 'InvoiceInvalid') {
-            if ($invoice_status !== 'Invalid' || !in_array($current_status, $pending_statuses, TRUE)) {
+
+            $this->_registrar_bitacora(
+                'COMPRA_INVOICE_EXPIRADO',
+                'BTCPay invoice expired for Order #' . $order_id
+                    . ' | Invoice: ' . $invoice_id
+                    . ($order_pending ? '' : ' | Order status: ' . $current_status . ' (not updated)'),
+                $order['mov_idusuario']
+            );
+
+            if (!$order_pending) {
                 set_status_header(200);
                 return $this->_json(['status' => 'ignored', 'reason' => 'order_not_payable']);
             }
+        } elseif ($event_type === 'InvoiceInvalid') {
+            if ($invoice_status !== 'Invalid') {
+                set_status_header(200);
+                return $this->_json(['status' => 'ignored', 'reason' => 'invoice_status_mismatch']);
+            }
 
-            if (!$this->Buy_credits_model->actualizar_estado_pago($order_id, $invoice_id, 'cancelled')) {
+            $order_pending = in_array($current_status, $pending_statuses, TRUE);
+
+            if ($order_pending
+                && !$this->Buy_credits_model->actualizar_estado_pago($order_id, $invoice_id, 'cancelled')) {
                 log_message('error', 'BTCPay Webhook: Failed to mark order ' . $order_id . ' as cancelled.');
                 set_status_header(500);
                 return $this->_json(['error' => 'Unable to update order']);
             }
-            $this->_registrar_bitacora('COMPRA_INVOICE_INVALIDO', 'BTCPay invoice marked invalid for Order #' . $order_id, $order['mov_idusuario']);
+
+            $this->_registrar_bitacora(
+                'COMPRA_INVOICE_INVALIDO',
+                'BTCPay invoice marked invalid for Order #' . $order_id
+                    . ' | Invoice: ' . $invoice_id
+                    . ($order_pending ? '' : ' | Order status: ' . $current_status . ' (not updated)'),
+                $order['mov_idusuario']
+            );
+
+            if (!$order_pending) {
+                set_status_header(200);
+                return $this->_json(['status' => 'ignored', 'reason' => 'order_not_payable']);
+            }
         }
 
         set_status_header(200);
@@ -824,6 +865,8 @@ class Webhook extends CI_Controller
     private function _alerta_desde_bitacora($accion, $detalle, $usuario_id)
     {
         $map = [
+            'COMPRA_PAGO_RECIBIDO'     => ['payment_received', ['status' => 'En proceso', 'result' => 'Recibido']],
+            'COMPRA_STRIPE_PROCESANDO' => ['payment_received', ['status' => 'En proceso', 'result' => 'Recibido']],
             'COMPRA_PAGO_CONFIRMADO'   => ['payment_confirmed', ['status' => 'Liquidado', 'result' => 'Confirmado']],
             'COMPRA_PAGO_FRAUDE'       => ['payment_fraud', ['status' => 'Alerta de fraude', 'result' => 'Sospechoso']],
             'COMPRA_PAGO_CONFLICTO'    => ['payment_failed', ['status' => 'Conflicto de pago', 'result' => 'Conflicto']],
@@ -896,6 +939,16 @@ class Webhook extends CI_Controller
         } catch (\Throwable $e) {
             log_message('error', 'No se pudo emitir la alerta ' . $codigo . ': ' . $e->getMessage());
         }
+    }
+
+    private function _alerta_webhook_error($detalle, $type, $status = 'Rejected')
+    {
+        $this->_alerta('webhook_error', [
+            'source' => 'Webhook',
+            'type'   => (string)$type,
+            'status' => (string)$status,
+            'detail' => (string)$detalle,
+        ]);
     }
 
     private function _alerta_error_critico($detalle, $source, $type, $order = '', $status = 'Fallido')
