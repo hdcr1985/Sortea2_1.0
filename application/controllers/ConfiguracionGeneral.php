@@ -68,6 +68,12 @@ class ConfiguracionGeneral extends MY_Controller
         $captcha_secret_raw = $this->input->post('registration_captcha_secret', FALSE);
         $captcha_secret = is_scalar($captcha_secret_raw) ? (string)$captcha_secret_raw : '';
 
+        $captcha_action_raw = $this->input->post('registration_captcha_action', TRUE);
+        $captcha_action = is_scalar($captcha_action_raw) ? strtolower(trim((string)$captcha_action_raw)) : '';
+
+        $captcha_hostnames_raw = $this->input->post('registration_captcha_hostnames', TRUE);
+        $captcha_hostnames = is_scalar($captcha_hostnames_raw) ? trim((string)$captcha_hostnames_raw) : '';
+
         $data = [
             // Empresa
             'empresa_nombre'            => trim((string)$this->input->post('empresa_nombre', TRUE)),
@@ -98,9 +104,11 @@ class ConfiguracionGeneral extends MY_Controller
             'banner_texto'              => trim((string)$this->input->post('banner_texto', TRUE)),
 
             // Registro público: CAPTCHA
-            'registration_captcha_activo'   => $captcha_activo,
-            'registration_captcha_provider' => $captcha_provider,
-            'registration_captcha_site_key' => $captcha_site_key,
+            'registration_captcha_activo'    => $captcha_activo,
+            'registration_captcha_provider'  => $captcha_provider,
+            'registration_captcha_site_key'  => $captcha_site_key,
+            'registration_captcha_action'    => $captcha_action !== '' ? $captcha_action : 'signup',
+            'registration_captcha_hostnames' => $captcha_hostnames,
         ];
 
         if ($logs_activo_raw !== NULL) {
@@ -162,6 +170,37 @@ class ConfiguracionGeneral extends MY_Controller
 
         if ($captcha_secret !== '' && !preg_match('/^[0-9A-Za-z_-]{20,100}$/', $captcha_secret)) {
             $errores['registration_captcha_secret'] = 'El secret de Turnstile no tiene un formato válido.';
+        }
+
+        if ($captcha_action !== '' && !preg_match('/^[a-z0-9_-]{1,32}$/', $captcha_action)) {
+            $errores['registration_captcha_action'] = 'La acción debe tener entre 1 y 32 caracteres: letras minúsculas, números, guion o guion bajo.';
+        }
+
+        $captcha_hostnames_norm = [];
+
+        if ($captcha_hostnames !== '') {
+            foreach (preg_split('/[\s,]+/', $captcha_hostnames) as $host) {
+                $host = strtolower(trim((string)$host));
+                $host = (string)preg_replace('#^https?://#i', '', $host);
+                $host = (string)preg_replace('#/.*$#', '', $host);
+                $host = (string)preg_replace('/:\d+$/', '', $host);
+                $host = rtrim($host, '.');
+
+                if ($host === '') {
+                    continue;
+                }
+
+                if (!preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $host)) {
+                    $errores['registration_captcha_hostnames'] = 'Uno de los hostnames no tiene un formato válido. Usa dominios separados por coma, sin rutas ni protocolo.';
+                    break;
+                }
+
+                $captcha_hostnames_norm[$host] = TRUE;
+            }
+        }
+
+        if (empty($errores['registration_captcha_hostnames'])) {
+            $data['registration_captcha_hostnames'] = implode(',', array_keys($captcha_hostnames_norm));
         }
 
         if ($captcha_activo === '1') {

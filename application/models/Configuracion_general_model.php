@@ -25,8 +25,8 @@ class Configuracion_general_model extends CI_Model
 
         // Mantenimiento y operaciones
         'mantenimiento_modo'        => '0',
-        'mantenimiento_titulo'      => 'Mantenimiento en Curso',
-        'mantenimiento_mensaje'     => 'Estamos actualizando el sistema para ofrecerte una mejor experiencia. Volveremos en breve.',
+        'mantenimiento_titulo'      => 'Maintenance in Progress',
+        'mantenimiento_mensaje'     => 'We are updating the system to provide a better experience. We will be back shortly.',
         'sesion_inactividad_minutos'=> '120',
 
         // Banner informativo
@@ -42,11 +42,14 @@ class Configuracion_general_model extends CI_Model
         'logs_reporte_max_entradas'  => '500',
 
         // Registro público: CAPTCHA (Cloudflare Turnstile)
-        // El secret se guarda cifrado con Secret_crypto.
-        'registration_captcha_activo'   => '',
-        'registration_captcha_provider' => '',
-        'registration_captcha_site_key' => '',
-        'registration_captcha_secret'   => '',
+        // El secret se guarda cifrado con Secret_crypto. El valor vacío en
+        // activo/provider permite usar el fallback de application/config/registration.php.
+        'registration_captcha_activo'    => '',
+        'registration_captcha_provider'  => '',
+        'registration_captcha_site_key'  => '',
+        'registration_captcha_secret'    => '',
+        'registration_captcha_action'    => 'signup',
+        'registration_captcha_hostnames' => '',
     ];
 
     public function tabla_existe()

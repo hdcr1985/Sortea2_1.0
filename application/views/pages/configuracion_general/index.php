@@ -376,6 +376,20 @@ $errores = $errores ?? [];
                     <?php if (!empty($errores['registration_captcha_site_key'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_site_key']); ?></div><?php endif; ?>
                 </div>
 
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold fs-7" for="registration_captcha_action">Action</label>
+                    <input type="text" name="registration_captcha_action" id="registration_captcha_action" class="form-control form-control-solid" value="<?php echo htmlspecialchars((string)($settings['registration_captcha_action'] ?? 'signup')); ?>" placeholder="signup" maxlength="32" pattern="[a-z0-9_-]{1,32}" autocomplete="off" />
+                    <div class="form-text fs-8">Debe coincidir con el <code>data-action</code> del widget. Por defecto <code>signup</code>.</div>
+                    <?php if (!empty($errores['registration_captcha_action'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_action']); ?></div><?php endif; ?>
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold fs-7" for="registration_captcha_hostnames">Hostnames permitidos</label>
+                    <input type="text" name="registration_captcha_hostnames" id="registration_captcha_hostnames" class="form-control form-control-solid" value="<?php echo htmlspecialchars((string)($settings['registration_captcha_hostnames'] ?? '')); ?>" placeholder="example.com,www.example.com" autocomplete="off" />
+                    <div class="form-text fs-8">Separados por coma. Si se deja vacío se usa el host de <code>APP_BASE_URL</code>. No incluir <code>localhost</code> en producción.</div>
+                    <?php if (!empty($errores['registration_captcha_hostnames'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['registration_captcha_hostnames']); ?></div><?php endif; ?>
+                </div>
+
                 <div class="col-md-8">
                     <label class="form-label fw-semibold fs-7" for="registration_captcha_secret">Secret Key</label>
                     <input type="password" name="registration_captcha_secret" id="registration_captcha_secret" class="form-control form-control-solid" value="" placeholder="<?php echo !empty($has_captcha_secret) ? 'Dejar vacío para conservar el secret actual' : 'Pega el secret de Turnstile'; ?>" autocomplete="new-password" />

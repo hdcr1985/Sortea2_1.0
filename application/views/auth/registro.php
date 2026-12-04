@@ -221,6 +221,7 @@ $registration_captcha = is_array($registration_captcha ?? NULL) ? $registration_
             <div class="d-flex flex-column align-items-center mb-5">
                 <div class="cf-turnstile"
                     data-sitekey="<?php echo htmlspecialchars((string)$registration_captcha['site_key'], ENT_QUOTES, 'UTF-8'); ?>"
+                    data-action="<?php echo htmlspecialchars((string)($registration_captcha['action'] ?? 'signup'), ENT_QUOTES, 'UTF-8'); ?>"
                     data-theme="auto"></div>
                 <div class="text-muted fs-9 mt-2">Protected by Cloudflare Turnstile.</div>
             </div>

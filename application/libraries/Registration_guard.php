@@ -42,6 +42,8 @@ class Registration_guard
         $dbProvider = '';
         $dbSiteKey = '';
         $dbSecretEncrypted = '';
+        $dbAction = '';
+        $dbHostnames = '';
 
         if ($this->CI->db->table_exists('cab_configuracion_general')) {
             $this->CI->load->model('Configuracion_general_model');
@@ -49,6 +51,8 @@ class Registration_guard
             $dbProvider = (string)$this->CI->Configuracion_general_model->get_valor('registration_captcha_provider', '');
             $dbSiteKey = (string)$this->CI->Configuracion_general_model->get_valor('registration_captcha_site_key', '');
             $dbSecretEncrypted = (string)$this->CI->Configuracion_general_model->get_valor('registration_captcha_secret', '');
+            $dbAction = (string)$this->CI->Configuracion_general_model->get_valor('registration_captcha_action', 'signup');
+            $dbHostnames = (string)$this->CI->Configuracion_general_model->get_valor('registration_captcha_hostnames', '');
         }
 
         $dbSecret = '';
@@ -68,12 +72,80 @@ class Registration_guard
             $active = $provider !== '' && $siteKey !== '' && $secret !== '';
         }
 
+        $action = strtolower(trim($dbAction !== '' ? $dbAction : 'signup'));
+        if (!preg_match('/^[a-z0-9_-]{1,32}$/', $action)) {
+            $action = 'signup';
+        }
+
         $this->config['captcha'] = [
             'activo' => $active,
             'provider' => $provider,
             'turnstile_site_key' => $siteKey,
             'turnstile_secret' => $secret,
+            'turnstile_action' => $action,
+            'turnstile_hostnames' => $this->_captcha_hostnames($dbHostnames),
         ];
+    }
+
+    /**
+     * Builds the deployment-specific hostname allowlist for Siteverify.
+     * The base URL host is always included; localhost is only included when
+     * the application is not running in production.
+     *
+     * @param  string $explicit Comma-separated hostnames.
+     * @return array<int,string>
+     */
+    private function _captcha_hostnames($explicit)
+    {
+        $hosts        = [];
+        $isProduction = defined('ENVIRONMENT') && ENVIRONMENT === 'production';
+
+        foreach (preg_split('/[\s,]+/', strtolower(trim((string)$explicit))) as $host) {
+            $host = $this->_normalize_hostname($host);
+            if ($host === '') {
+                continue;
+            }
+            if ($isProduction && in_array($host, ['localhost', '127.0.0.1', '::1'], TRUE)) {
+                continue;
+            }
+            $hosts[$host] = TRUE;
+        }
+
+        $baseHost = $this->_normalize_hostname((string)parse_url((string)config_item('base_url'), PHP_URL_HOST));
+        if ($baseHost !== '') {
+            $isLocal = in_array($baseHost, ['localhost', '127.0.0.1', '::1'], TRUE);
+            if (!$isLocal || !$isProduction) {
+                $hosts[$baseHost] = TRUE;
+            }
+        }
+
+        if (!$isProduction) {
+            $hosts['localhost'] = TRUE;
+            $hosts['127.0.0.1'] = TRUE;
+        }
+
+        return array_keys($hosts);
+    }
+
+    /**
+     * @param  string $host
+     * @return string
+     */
+    private function _normalize_hostname($host)
+    {
+        $host = strtolower(trim((string)$host));
+
+        if ($host === '') {
+            return '';
+        }
+
+        if (strpos($host, '://') !== FALSE) {
+            $host = (string)parse_url($host, PHP_URL_HOST);
+        }
+
+        $host = preg_replace('/:\d+$/', '', $host);
+
+        return is_string($host) ? rtrim($host, '.') : '';
     }
 
     /**
@@ -183,17 +255,21 @@ class Registration_guard
         $provider = strtolower(trim((string)($captcha['provider'] ?? '')));
 
         if (empty($captcha['activo']) || $provider !== 'turnstile') {
-            return ['provider' => '', 'site_key' => ''];
+            return ['provider' => '', 'site_key' => '', 'action' => ''];
         }
 
         $siteKey = trim((string)($captcha['turnstile_site_key'] ?? ''));
         $secret  = trim((string)($captcha['turnstile_secret'] ?? ''));
 
         if ($siteKey === '' || $secret === '') {
-            return ['provider' => '', 'site_key' => ''];
+            return ['provider' => '', 'site_key' => '', 'action' => ''];
         }
 
-        return ['provider' => 'turnstile', 'site_key' => $siteKey];
+        return [
+            'provider' => 'turnstile',
+            'site_key' => $siteKey,
+            'action'   => (string)($captcha['turnstile_action'] ?? 'signup'),
+        ];
     }
 
     /**
@@ -395,20 +471,27 @@ class Registration_guard
         $captcha = $this->config['captcha'] ?? [];
         $provider = strtolower(trim((string)($captcha['provider'] ?? '')));
 
-        if (empty($captcha['activo']) || $provider !== 'turnstile') {
+        if (empty($captcha['activo'])) {
             return '';
         }
 
-        $secret = trim((string)($captcha['turnstile_secret'] ?? ''));
-        $siteKey = trim((string)($captcha['turnstile_site_key'] ?? ''));
+        if ($provider !== 'turnstile') {
+            log_message('error', 'Registration captcha: Turnstile is active but the provider is not supported.');
+            return 'The security verification is temporarily unavailable. Please try again.';
+        }
 
-        if ($secret === '' || $siteKey === '') {
-            return '';
+        $secret    = trim((string)($captcha['turnstile_secret'] ?? ''));
+        $siteKey   = trim((string)($captcha['turnstile_site_key'] ?? ''));
+        $hostnames = (array)($captcha['turnstile_hostnames'] ?? []);
+
+        if ($secret === '' || $siteKey === '' || empty($hostnames)) {
+            log_message('error', 'Registration captcha: Turnstile is active but its credentials or hostnames are incomplete.');
+            return 'The security verification is temporarily unavailable. Please try again.';
         }
 
         $token = trim((string)$token);
 
-        if ($token === '') {
+        if ($token === '' || strlen($token) > 2048) {
             return 'Please complete the security verification.';
         }
 
@@ -463,8 +546,58 @@ class Registration_guard
 
         $decoded = json_decode((string)$response, TRUE);
 
-        if (!is_array($decoded) || empty($decoded['success'])) {
-            log_message('error', 'Registration captcha rejected: ' . substr((string)$response, 0, 500));
+        if (!is_array($decoded)) {
+            log_message('error', 'Registration captcha: the verification service returned an invalid response.');
+            return 'The security verification is temporarily unavailable. Please try again.';
+        }
+
+        return $this->_evaluate_captcha_response($decoded);
+    }
+
+    /**
+     * Validates the canonical Siteverify result: success, expected action and
+     * an approved frontend hostname.
+     *
+     * @param  array $decoded
+     * @return string Error message or an empty string.
+     */
+    private function _evaluate_captcha_response(array $decoded)
+    {
+        $captcha        = $this->config['captcha'] ?? [];
+        $expectedAction = strtolower(trim((string)($captcha['turnstile_action'] ?? 'signup')));
+        $hostnames      = [];
+
+        foreach ((array)($captcha['turnstile_hostnames'] ?? []) as $hostname) {
+            $normalized = $this->_normalize_hostname((string)$hostname);
+            if ($normalized !== '') {
+                $hostnames[] = $normalized;
+            }
+        }
+
+        $resultAction = strtolower(trim((string)($decoded['action'] ?? '')));
+        $resultHost   = $this->_normalize_hostname((string)($decoded['hostname'] ?? ''));
+        $errorCodes   = array_slice(array_values(array_filter(
+            (array)($decoded['error-codes'] ?? []),
+            'is_scalar'
+        )), 0, 5);
+
+        $context = [
+            'success'     => !empty($decoded['success']),
+            'error_codes' => $errorCodes,
+            'action'      => $resultAction,
+            'hostname'    => $resultHost,
+        ];
+
+        if (empty($decoded['success'])) {
+            log_message('error', 'Registration captcha rejected: ' . json_encode($context));
+            return 'Please complete the security verification and try again.';
+        }
+
+        if ($expectedAction === ''
+            || $resultAction !== $expectedAction
+            || $resultHost === ''
+            || !in_array($resultHost, $hostnames, TRUE)) {
+            log_message('error', 'Registration captcha rejected: action or hostname mismatch ' . json_encode($context));
             return 'Please complete the security verification and try again.';
         }
 
