@@ -466,7 +466,7 @@ class Registration_guard
      * @param  string $ip
      * @return string
      */
-    private function _check_captcha($token, $ip)
+    protected function _check_captcha($token, $ip)
     {
         $captcha = $this->config['captcha'] ?? [];
         $provider = strtolower(trim((string)($captcha['provider'] ?? '')));

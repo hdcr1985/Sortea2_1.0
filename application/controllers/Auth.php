@@ -59,11 +59,14 @@ class Auth extends CI_Controller
                 : 'Notice: The system is currently undergoing scheduled maintenance.';
         }
 
+        $this->load->library('login_guard');
+
         $datos = $this->_auth_view_data([
             'error'    => $error,
             'success'  => $this->session->flashdata('success'),
             'public_registration_available' => $this->_registro_publico_habilitado(),
             'login_csrf' => $this->_crear_token_csrf_login(),
+            'login_captcha' => $this->login_guard->captcha_view_config(),
         ]);
         $this->load->view('auth/login', $datos);
     }
@@ -386,6 +389,27 @@ class Auth extends CI_Controller
     {
         if (strtoupper($this->input->method(TRUE)) !== 'POST' || !$this->_validar_token_csrf_login()) {
             $this->session->set_flashdata('error', 'The sign-in request has expired or is invalid. Please try again.');
+            return redirect('login');
+        }
+
+        $this->load->library('login_guard');
+
+        $honeypot = $this->input->post('login_hp_9c1f', TRUE);
+        if (is_scalar($honeypot) && trim((string)$honeypot) !== '') {
+            $this->_bitacora('SYSTEM', 'LOGIN_BLOQUEADO', 'Honeypot field filled');
+            $this->session->set_flashdata('error', 'We could not process this sign-in. Please try again.');
+            return redirect('login');
+        }
+
+        $captcha_token = $this->input->post('cf-turnstile-response', TRUE);
+        $captcha_error = $this->login_guard->check_captcha(
+            is_scalar($captcha_token) ? (string)$captcha_token : '',
+            (string)$this->_resolver_ip_cliente()
+        );
+
+        if ($captcha_error !== '') {
+            $this->_bitacora('SYSTEM', 'LOGIN_CAPTCHA_FALLIDO', 'Security verification failed');
+            $this->session->set_flashdata('error', $captcha_error);
             return redirect('login');
         }
 

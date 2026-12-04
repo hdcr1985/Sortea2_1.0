@@ -50,6 +50,7 @@ class Configuracion_general_model extends CI_Model
         'registration_captcha_secret'    => '',
         'registration_captcha_action'    => 'signup',
         'registration_captcha_hostnames' => '',
+        'login_captcha_activo'            => '0',
     ];
 
     public function tabla_existe()

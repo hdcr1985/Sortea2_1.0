@@ -1,8 +1,20 @@
 <?php
-$page_title  = 'Sign in';
-$auth_layout = 'classic';
+$page_title    = 'Sign in';
+$auth_layout   = 'classic';
+$login_captcha = is_array($login_captcha ?? NULL) ? $login_captcha : [];
 $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' => $page_title]);
 ?>
+
+<style>
+.login-honeypot {
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+</style>
 
 <!--begin::Logo del proyecto-->
 <div class="text-center mb-8">
@@ -23,6 +35,13 @@ $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' =>
 
         <form class="form w-100" method="POST" action="<?php echo base_url('login/entrar'); ?>" id="kt_sign_in_form">
             <input type="hidden" name="login_csrf" value="<?php echo htmlspecialchars($login_csrf ?? '', ENT_QUOTES, 'UTF-8'); ?>" />
+
+            <div class="login-honeypot" aria-hidden="true">
+                <label for="login_hp_9c1f">Leave this field empty</label>
+                <input type="text" id="login_hp_9c1f" name="login_hp_9c1f" tabindex="-1"
+                    autocomplete="off" spellcheck="false"
+                    data-lpignore="true" data-1p-ignore="true" data-bwignore="true" />
+            </div>
 
             <!--begin::Heading-->
             <div class="text-center mb-7">
@@ -156,6 +175,19 @@ $this->load->view('auth/_auth_top', ['auth_layout' => 'classic', 'page_title' =>
                 </label>
             </div>
             <!--end::Remember me-->
+
+            <?php if (($login_captcha['provider'] ?? '') === 'turnstile' && !empty($login_captcha['site_key'])): ?>
+            <!--begin::CAPTCHA-->
+            <div class="d-flex flex-column align-items-center mb-6">
+                <div class="cf-turnstile"
+                    data-sitekey="<?php echo htmlspecialchars((string)$login_captcha['site_key'], ENT_QUOTES, 'UTF-8'); ?>"
+                    data-action="<?php echo htmlspecialchars((string)($login_captcha['action'] ?? 'login'), ENT_QUOTES, 'UTF-8'); ?>"
+                    data-theme="auto"></div>
+                <div class="text-muted fs-9 mt-2">Protected by Cloudflare Turnstile.</div>
+            </div>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+            <!--end::CAPTCHA-->
+            <?php endif; ?>
 
             <!--begin::Boton ingresar-->
             <div class="d-grid mb-2">

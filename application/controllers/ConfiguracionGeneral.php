@@ -74,6 +74,9 @@ class ConfiguracionGeneral extends MY_Controller
         $captcha_hostnames_raw = $this->input->post('registration_captcha_hostnames', TRUE);
         $captcha_hostnames = is_scalar($captcha_hostnames_raw) ? trim((string)$captcha_hostnames_raw) : '';
 
+        $login_captcha_raw = $this->input->post('login_captcha_activo');
+        $login_captcha_activo = ($login_captcha_raw === '1') ? '1' : '0';
+
         $data = [
             // Empresa
             'empresa_nombre'            => trim((string)$this->input->post('empresa_nombre', TRUE)),
@@ -109,6 +112,7 @@ class ConfiguracionGeneral extends MY_Controller
             'registration_captcha_site_key'  => $captcha_site_key,
             'registration_captcha_action'    => $captcha_action !== '' ? $captcha_action : 'signup',
             'registration_captcha_hostnames' => $captcha_hostnames,
+            'login_captcha_activo'            => $login_captcha_activo,
         ];
 
         if ($logs_activo_raw !== NULL) {

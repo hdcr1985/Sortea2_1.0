@@ -338,8 +338,8 @@ $errores = $errores ?? [];
                         <i class="ki-duotone ki-shield-tick fs-2 text-primary"><span class="path1"></span><span class="path2"></span></i>
                     </div>
                     <div class="d-flex flex-column">
-                        <h3 class="card-label fw-bold text-gray-900 fs-4 mb-0">Registro Público y CAPTCHA</h3>
-                        <span class="text-muted fw-semibold fs-7">Protege el formulario de registro con Cloudflare Turnstile</span>
+                        <h3 class="card-label fw-bold text-gray-900 fs-4 mb-0">Registro Público, Inicio de Sesión y CAPTCHA</h3>
+                        <span class="text-muted fw-semibold fs-7">Protege el registro y el inicio de sesión con Cloudflare Turnstile</span>
                     </div>
                 </div>
             </div>
@@ -356,6 +356,18 @@ $errores = $errores ?? [];
                 <div class="form-check form-switch form-check-custom form-check-solid">
                     <input type="hidden" name="registration_captcha_activo" value="0" />
                     <input class="form-check-input" type="checkbox" name="registration_captcha_activo" value="1" id="registration_captcha_activo_switch" <?php echo (string)($settings['registration_captcha_activo'] ?? '') === '1' ? 'checked' : ''; ?> />
+                </div>
+            </div>
+
+            <div class="d-flex flex-stack py-4 border-bottom border-gray-200">
+                <div class="d-flex flex-column pe-4">
+                    <span class="fs-6 fw-bold text-gray-900">Activar CAPTCHA en el inicio de sesión</span>
+                    <span class="fs-7 text-muted">Usa las mismas credenciales de Turnstile con la acción <code>login</code>. Si se desactiva, el inicio de sesión no exigirá CAPTCHA.</span>
+                    <?php if (!empty($errores['login_captcha_activo'])): ?><div class="text-danger fs-7 mt-1"><?php echo htmlspecialchars($errores['login_captcha_activo']); ?></div><?php endif; ?>
+                </div>
+                <div class="form-check form-switch form-check-custom form-check-solid">
+                    <input type="hidden" name="login_captcha_activo" value="0" />
+                    <input class="form-check-input" type="checkbox" name="login_captcha_activo" value="1" id="login_captcha_activo_switch" <?php echo (string)($settings['login_captcha_activo'] ?? '') === '1' ? 'checked' : ''; ?> />
                 </div>
             </div>
 
