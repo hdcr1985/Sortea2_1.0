@@ -498,13 +498,7 @@ class BuyCredits extends MY_Controller
             }
 
             if ($invoice_status === 'New') {
-                $marked = $this->btcpay_client->request(
-                    'POST',
-                    '/api/v1/stores/' . $store_path . '/invoices/' . rawurlencode($legacy_ref) . '/status',
-                    $btcpay,
-                    ['status' => 'Invalid']
-                );
-                if (!is_array($marked) || (string)($marked['status'] ?? '') !== 'Invalid') {
+                if (!$this->_btcpay_invalidar_invoice($btcpay, $store_path, $legacy_ref)) {
                     return $this->json([
                         'ok'  => FALSE,
                         'msg' => 'La factura cripto sigue abierta y no se pudo cancelar de forma segura. Inténtalo de nuevo.',
@@ -1158,19 +1152,62 @@ class BuyCredits extends MY_Controller
      */
     private function _invalidar_invoice_btcpay(array $btcpay, $store_path, $invoice_id)
     {
+        return $this->_btcpay_invalidar_invoice($btcpay, $store_path, $invoice_id);
+    }
+
+    /**
+     * Marks a BTCPay invoice as Invalid and verifies the transition.
+     *
+     * The POST /status endpoint may return the invoice with its previous
+     * status (for example New) even when the transition succeeded, so the
+     * invoice is re-read before reporting success.
+     *
+     * @param  array  $btcpay
+     * @param  string $store_path
+     * @param  string $invoice_id
+     * @return bool
+     */
+    private function _btcpay_invalidar_invoice(array $btcpay, $store_path, $invoice_id)
+    {
         $invoice_id = trim((string)$invoice_id);
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $invoice_id)) {
             return FALSE;
         }
 
-        $invalidated = $this->btcpay_client->request(
+        $marked = $this->btcpay_client->request(
             'POST',
             '/api/v1/stores/' . $store_path . '/invoices/' . rawurlencode($invoice_id) . '/status',
             $btcpay,
             ['status' => 'Invalid']
         );
 
-        return is_array($invalidated) && (string)($invalidated['status'] ?? '') === 'Invalid';
+        if (!is_array($marked)) {
+            return FALSE;
+        }
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $verified = $this->btcpay_client->request(
+                'GET',
+                '/api/v1/stores/' . $store_path . '/invoices/' . rawurlencode($invoice_id),
+                $btcpay
+            );
+
+            if (is_array($verified)) {
+                $status = isset($verified['status']) && is_scalar($verified['status'])
+                    ? (string)$verified['status']
+                    : '';
+
+                if (in_array($status, ['Invalid', 'Expired'], TRUE)) {
+                    return TRUE;
+                }
+            }
+
+            if ($attempt === 0) {
+                usleep(200000);
+            }
+        }
+
+        return FALSE;
     }
 
     /**
