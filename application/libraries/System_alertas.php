@@ -473,6 +473,7 @@ class System_alertas
             'ip', 'country', 'region', 'city', 'isp', 'browser',
             'order', 'gateway', 'transaction', 'result', 'detail', 'channel', 'notification', 'source',
             'provider', 'service', 'context', 'asn', 'organization',
+            'reason', 'email_domain',
         ];
         $salida     = [];
         $contador   = 0;

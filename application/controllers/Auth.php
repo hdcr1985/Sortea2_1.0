@@ -159,6 +159,35 @@ class Auth extends CI_Controller
                 $this->input->user_agent()
             );
 
+            // Notify PushMasters only after the blocked attempt is audited.
+            $reason = (string)($guard['reason'] ?? 'blocked');
+            $reason_labels = [
+                'honeypot'         => 'Honeypot field filled',
+                'time_trap'        => 'Form submitted too fast',
+                'content'          => 'Spam or invalid content',
+                'disposable_email' => 'Disposable email domain',
+                'rate_limit'       => 'Rate limit exceeded',
+                'captcha'          => 'CAPTCHA failed',
+            ];
+
+            $email_parts = explode('@', (string)$data['usu_correo']);
+            $email_domain = count($email_parts) > 1 ? strtolower(trim((string)end($email_parts))) : '';
+
+            $contexto_alerta = $this->_contexto_alerta_usuario([
+                'usu_id'      => '',
+                'usu_usuario' => (string)$data['usu_usuario'],
+                'usu_nombre'  => '',
+                'usu_correo'  => '',
+                'usu_celular' => '',
+            ], $client_ip);
+
+            $contexto_alerta['reason'] = $reason_labels[$reason] ?? $reason;
+            $contexto_alerta['email_domain'] = $email_domain;
+            $contexto_alerta['detail'] = (string)($guard['message'] ?? '');
+            $contexto_alerta['url'] = base_url('registro');
+
+            $this->_emitir_alerta('registration_blocked', $contexto_alerta);
+
             $this->session->set_flashdata('error', (string)($guard['message'] ?? 'We could not process this registration. Please try again later.'));
             $this->session->set_flashdata('old', [
                 'usu_nombre' => $data['usu_nombre'],
